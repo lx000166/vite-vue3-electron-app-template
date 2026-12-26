@@ -1,0 +1,140 @@
+/**
+ * 港景配色表 — 从原版配色表移植的颜色常量
+ *
+ * 高调、低对比的日式水彩配色：浅青白天空、海玻璃青水体、湿润灰白混凝土，
+ * 以明黄/黑警示色、橙红缆绳、暖金高光作点缀。所有值为 sRGB 十六进制颜色。
+ */
+
+/** 港景配色表（对应原版 pc） */
+export interface HarborPalette {
+  skyTop: string
+  skyMid: string
+  skyLow: string
+  cloud: string
+  mist: string
+  waterLight: string
+  water: string
+  waterMid: string
+  waterDeep: string
+  waterNavy: string
+  foam: string
+  concrete: string
+  concreteLight: string
+  concreteDark: string
+  concreteWet: string
+  block: string
+  blockDark: string
+  tideDark: string
+  algae: string
+  algaeDark: string
+  weed: string
+  barnacle: string
+  oyster: string
+  rock: string
+  sand: string
+  white: string
+  whiteShade: string
+  hullRed: string
+  hullBlue: string
+  hullTeal: string
+  navy: string
+  iron: string
+  ironLight: string
+  steel: string
+  rust: string
+  rustDark: string
+  rubber: string
+  yellow: string
+  black: string
+  orange: string
+  red: string
+  rope: string
+  ropeTan: string
+  ropeWet: string
+  brass: string
+  gold: string
+  raincoat: string
+  wood: string
+  woodDark: string
+  woodLight: string
+  blue: string
+  blueCrate: string
+  green: string
+  pink: string
+  cream: string
+  leaf: string
+  leafLight: string
+  leafDark: string
+  trunk: string
+  roofTile: string
+  roofTileRed: string
+  plaster: string
+  ink: string
+}
+
+/** 港景配色表（对应原版 pc） */
+export const HARBOR_PALETTE: HarborPalette = {
+  skyTop: '#a9dde6',
+  skyMid: '#d4f1f0',
+  skyLow: '#f4fcf6',
+  cloud: '#ffffff',
+  mist: '#e4f6f4',
+  waterLight: '#8fded2',
+  water: '#4fc0bd',
+  waterMid: '#2f9aa6',
+  waterDeep: '#1f6a84',
+  waterNavy: '#1d4a6b',
+  foam: '#f4fffc',
+  concrete: '#cfd4d0',
+  concreteLight: '#e2e5df',
+  concreteDark: '#a7b1b0',
+  concreteWet: '#9fb0b1',
+  block: '#b9c1bd',
+  blockDark: '#8e9b9c',
+  tideDark: '#4f6b69',
+  algae: '#5f8a62',
+  algaeDark: '#3f6a58',
+  weed: '#4e7f4a',
+  barnacle: '#e6e3d4',
+  oyster: '#b9b3a2',
+  rock: '#8a9494',
+  sand: '#c9c3a9',
+  white: '#f6f7f2',
+  whiteShade: '#dfe6e4',
+  hullRed: '#c4544a',
+  hullBlue: '#3e7fa6',
+  hullTeal: '#3f9c96',
+  navy: '#2c4a63',
+  iron: '#3a4650',
+  ironLight: '#5d6b73',
+  steel: '#aebbc0',
+  rust: '#b5683c',
+  rustDark: '#86482f',
+  rubber: '#2e3338',
+  yellow: '#f6cf3a',
+  black: '#2b2f33',
+  orange: '#ee7a3c',
+  red: '#d9493f',
+  rope: '#e0683a',
+  ropeTan: '#cdb58a',
+  ropeWet: '#8a7050',
+  brass: '#d9a94e',
+  gold: '#ffd98a',
+  raincoat: '#f3c32f',
+  wood: '#b98a5e',
+  woodDark: '#80593c',
+  woodLight: '#d8b488',
+  blue: '#3b82c4',
+  blueCrate: '#3f8fd0',
+  green: '#5fa463',
+  pink: '#e98f8a',
+  cream: '#f3ead2',
+  leaf: '#6fae6a',
+  leafLight: '#97c974',
+  leafDark: '#44825c',
+  trunk: '#7a5b45',
+  roofTile: '#51697c',
+  roofTileRed: '#a9604e',
+  plaster: '#eee9dc',
+  ink: '#1e3a48'
+}
