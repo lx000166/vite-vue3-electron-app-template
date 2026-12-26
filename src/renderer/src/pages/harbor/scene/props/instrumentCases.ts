@@ -4,14 +4,14 @@
  * - 两只金属乐器箱（圆角箱体/箱盖、压缝胶条、锁扣、提手、包角与铆钉、三张贴纸）
  * - 橙色与粉色水壶、帆布小袋与瓶盖等小配件
  * - 薄荷绿保温瓶与橙色水杯
- * - 两张散落在地上的《潮騒の放課後》乐谱（Canvas 五线谱/音符/红色批注）
+ * - 两张散落在地上的《潮騒の放課後》乐谱（借用预加载的 PNG 贴图）
  * - 透明圆顶沙滩伞：64 段花瓣形伞布（玻璃雨痕着色器）、双圈滚边、8 根伞骨与伞柄、
  *   230 颗实例化水珠（InstancedMesh + unlit 半透明材质）、5 只呼吸闪烁的萤火光晕、
  *   3 个沿伞沿滴落的水滴点
  */
-import type { Group, Material, MeshToonMaterial, Sprite, Vector3 } from 'three'
+import type { Group, Material, MeshToonMaterial, Sprite, Texture, Vector3 } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
-import { FONT, FONT_SERIF, type HarborPropFx, type HarborPropRegistry } from './propKit'
+import type { HarborPropFx, HarborPropRegistry } from './propKit'
 
 /**
  * 构建乐器箱与沙滩伞（原版 Ex）
@@ -36,68 +36,24 @@ export function buildInstrumentCases(
   const slate = paint('#54656f', { gloss: 1 })
   const nearBlack = paint('#2b3338', { gloss: 0.5 })
   const brass = paint(PAL.brass, { gloss: 1, emissive: 0.15 })
-  /** 透明底贴纸：128×128 CanvasTexture → textured(transparent, emissive .15, gloss .3) */
-  const sticker = (
-    draw: (painter: CanvasRenderingContext2D, width: number, height: number) => void
-  ): MeshToonMaterial =>
-    mats.textured(geo.canvasTexture(128, 128, draw), {
+  /**
+   * 透明底贴纸：借用页面预加载的 PNG 贴图（不在此处释放，所有权归页面 loader）
+   *
+   * @param texture 预加载贴图
+   * @returns textured(transparent, emissive .15, gloss .3) 材质
+   */
+  const sticker = (texture: Texture): MeshToonMaterial =>
+    mats.textured(texture, {
       transparent: true,
       emissive: 0.15,
       gloss: 0.3
     })
-  // 徽章：米白圆底 + 金色放射星芒
-  const emblem = sticker((painter) => {
-    painter.fillStyle = '#fdf7e6'
-    painter.beginPath()
-    painter.arc(64, 64, 62, 0, 7)
-    painter.fill()
-    painter.fillStyle = '#f2b32e'
-    painter.beginPath()
-    for (let i = 0; i < 10; i++) {
-      const angle = -Math.PI / 2 + (i * Math.PI) / 5
-      const radius = i % 2 ? 22 : 50
-      painter.lineTo(64 + Math.cos(angle) * radius, 68 + Math.sin(angle) * radius)
-    }
-    painter.fill()
-  })
-  // 吹奏乐部蓝底名牌（原版不设 textBaseline）
-  const schoolLabel = sticker((painter) => {
-    painter.fillStyle = '#2f7f9e'
-    painter.fillRect(4, 30, 120, 68)
-    painter.fillStyle = '#fdf7e6'
-    painter.font = `bold 27px ${FONT}`
-    painter.textAlign = 'center'
-    painter.fillText('\u6C50\u898B\u9AD8\u6821', 64, 60)
-    painter.fillText('\u5439\u594F\u697D\u90E8', 64, 90)
-  })
-  // 粉色小动物脸贴纸
-  const animalFace = sticker((painter) => {
-    painter.fillStyle = '#e98f8a'
-    painter.beginPath()
-    painter.arc(64, 64, 60, 0, 7)
-    painter.fill()
-    painter.fillStyle = '#fff6ea'
-    painter.beginPath()
-    painter.arc(64, 72, 34, 0, 7)
-    painter.fill()
-    painter.beginPath()
-    painter.moveTo(32, 56)
-    painter.lineTo(38, 24)
-    painter.lineTo(62, 42)
-    painter.fill()
-    painter.beginPath()
-    painter.moveTo(96, 56)
-    painter.lineTo(90, 24)
-    painter.lineTo(66, 42)
-    painter.fill()
-    painter.fillStyle = '#40333a'
-    for (const eyeX of [50, 78]) {
-      painter.beginPath()
-      painter.arc(eyeX, 70, 5, 0, 7)
-      painter.fill()
-    }
-    painter.fillRect(60, 82, 8, 4)
-  })
+  // 徽章：米白圆底 + 金色放射星芒（tex-41 → case-sticker-badge.png）
+  const emblem = sticker(ctx.textures.caseStickerBadge)
+  // 吹奏乐部蓝底名牌（tex-42 → case-sticker-band.png）
+  const schoolLabel = sticker(ctx.textures.caseStickerBand)
+  // 粉色小动物脸贴纸（tex-43 → case-sticker-animal.png）
+  const animalFace = sticker(ctx.textures.caseStickerAnimal)
 
   /** 贴纸描述：[贴图材质, 平面局部 x, 平面局部 z, 边长, 绕法线旋转] */
   type CaseSticker = [Material, number, number, number, number]
@@ -369,44 +325,11 @@ export function buildInstrumentCases(
 
   // ── 两张乐谱与压纸小石头 ──────────────────────────
   {
-    const scoreMap = geo.canvasTexture(256, 340, (painter, width, height) => {
-      painter.fillStyle = '#fbf8ec'
-      painter.fillRect(0, 0, width, height)
-      painter.fillStyle = '#2b3a44'
-      painter.font = `bold 24px ${FONT_SERIF}`
-      painter.textAlign = 'center'
-      painter.fillText('\u6F6E\u9A12\u306E\u653E\u8AB2\u5F8C', width / 2, 34)
-      painter.strokeStyle = '#4a5a64'
-      painter.lineWidth = 1.5
-      // 六行五线谱，每行九枚音符
-      for (let staff = 0; staff < 6; staff++) {
-        const top = 62 + staff * 44
-        for (let line = 0; line < 5; line++) {
-          painter.beginPath()
-          painter.moveTo(16, top + line * 6)
-          painter.lineTo(width - 16, top + line * 6)
-          painter.stroke()
-        }
-        for (let note = 0; note < 9; note++) {
-          const nx = 36 + note * 23
-          const ny = top + 3 + ((note * 5 + staff * 3) % 7) * 3
-          painter.beginPath()
-          painter.ellipse(nx, ny, 4.6, 3.4, -0.4, 0, 7)
-          painter.fill()
-          painter.beginPath()
-          painter.moveTo(nx + 4, ny)
-          painter.lineTo(nx + 4, ny - 20)
-          painter.stroke()
-        }
-      }
-      // 红笔圈出的乐句
-      painter.strokeStyle = '#e0524a'
-      painter.lineWidth = 3
-      painter.beginPath()
-      painter.ellipse(190, 150, 34, 18, 0.1, 0, 7)
-      painter.stroke()
+    // tex-44 → sheet-music.png：《潮騒の放課後》双面乐谱，两张 decal 共用同一材质
+    const scoreMaterial = mats.textured(ctx.textures.sheetMusic, {
+      side: three.DoubleSide,
+      emissive: 0.14
     })
-    const scoreMaterial = mats.textured(scoreMap, { side: three.DoubleSide, emissive: 0.14 })
     const scoreA = propFx.decal(
       root,
       0.62,

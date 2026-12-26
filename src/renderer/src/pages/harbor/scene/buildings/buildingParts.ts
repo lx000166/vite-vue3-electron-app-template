@@ -5,7 +5,7 @@
  * - span / panels：按包围区间生成方盒与带洞口的墙板分段
  * - glassBatch：把多块玻璃面合并为一个不参与反射的网格
  * - sign / rust / fish / ice / styro / crate / stack / blob
- * - 原版全部 CanvasTexture 绘制回调（锈渍底纹）与字体常量
+ * - 字体常量（HARBOR_FONT / HARBOR_FONT_SERIF）
  *
  * 资源归属：
  * - paint / textured 材质由 ctx.mats 统一持有，本模块不释放
@@ -13,6 +13,7 @@
  * - 本模块直接 new 的几何（招牌平面、锈渍平面、玻璃合并几何、鱼群几何、
  *   冰块多面体、blob 形片）登记到自己的归属集，随零件库 dispose 释放
  * - ctx.fx 生成的每实例 Shader/Sprite 材质与几何也登记到归属集
+ * - 锈渍贴图借用页面 loader 预加载的 ctx.textures.rustStains，本模块不创建也不释放
  */
 import {
   BufferGeometry,
@@ -44,6 +45,13 @@ export const HARBOR_FONT = '"Yu Gothic", "Meiryo", "Microsoft YaHei", "MS Gothic
 
 /** 港景招牌衬线字体（原版 geo.FONT_SERIF） */
 export const HARBOR_FONT_SERIF = '"Yu Mincho", "MS Mincho", "SimSun", serif'
+
+/**
+ * 窗台板上沿相对窗洞下沿的抬升量（米）。
+ * 墙板在窗洞下沿处结束，若窗台顶面与墙板顶面同高，两者会因共面产生 z-fighting；
+ * 略微抬高窗台既能保留原版比例，又能让两个面在深度上稳定分开。
+ */
+export const HARBOR_SILL_LIFT = 0.012
 
 /** 墙板洞口/障碍矩形（前两项沿主分割轴，后两项沿另一轴） */
 export type BuildingObstacle = readonly number[]
@@ -317,35 +325,16 @@ export function createBuildingParts(ctx: HarborBuildContext): BuildingParts {
     return panel
   }
 
-  /** 锈渍透明贴图（原版 c）：128×256 向下流淌的锈水与斑点 */
-  const rustTexture = geo.canvasTexture(128, 256, (surface, width, height) => {
-    const streakRand = geo.rng(77)
-    for (let index = 0; index < 26; index++) {
-      const x = 14 + streakRand() * (width - 28)
-      const length = 40 + streakRand() * (height - 60)
-      const thickness = 1.5 + streakRand() * 6
-      const gradient = surface.createLinearGradient(0, 4, 0, length)
-      gradient.addColorStop(0, 'rgba(150,80,48,0.85)')
-      gradient.addColorStop(1, 'rgba(181,104,60,0)')
-      surface.fillStyle = gradient
-      surface.fillRect(x, 4 + streakRand() * 10, thickness, length)
-    }
-    surface.fillStyle = 'rgba(134,72,47,0.8)'
-    for (let index = 0; index < 40; index++) {
-      surface.beginPath()
-      surface.arc(
-        width / 2 + (streakRand() - 0.5) * width * 0.7,
-        6 + streakRand() * 20,
-        1 + streakRand() * 4,
-        0,
-        7
-      )
-      surface.fill()
-    }
+  /**
+   * 锈渍材质（共享材质库持有）
+   *
+   * 128×256 透明锈水与斑点贴图借用页面 loader 预加载的 ctx.textures.rustStains，
+   * 本模块不创建也不释放；材质参数沿用原版（透明、微弱自发光）。
+   */
+  const rustMaterial = mats.textured(ctx.textures.rustStains, {
+    transparent: true,
+    emissive: 0.05
   })
-
-  /** 锈渍材质（共享材质库持有） */
-  const rustMaterial = mats.textured(rustTexture, { transparent: true, emissive: 0.05 })
 
   /** 锈渍贴片（原版 u）：不投影、不参与反射 */
   const rust: BuildingParts['rust'] = (parent, x, y, z, width, height, rotY = 0) => {

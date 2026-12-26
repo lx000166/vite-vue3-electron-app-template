@@ -47,7 +47,7 @@ export function buildHarborProps(ctx: HarborBuildContext): Group {
     // 原版 Rx 的调用顺序：mx, xx, _x, Mx, wx, Ex
     buildHarborLamps(ctx, root, registry)
     buildFishBoxes(ctx, root, propFx, registry)
-    buildQuayEquipment(ctx, root, propFx, registry)
+    buildQuayEquipment(ctx, root, registry)
     buildVendingMachine(ctx, root, propFx, registry)
     buildSignsAndFlags(ctx, root, propFx, registry)
     buildInstrumentCases(ctx, root, propFx, registry)

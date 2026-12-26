@@ -18,6 +18,7 @@
     "clean": "npx rimraf out dist",
     "download:hdr": "node scripts/download-hdr.mjs",
     "sculta:harbor-lighthouse": "sculta eval --strict --scene --out src/renderer/src/assets/harbor/models/lighthouse.glb --render assets-src/harbor/lighthouse-preview.png --view iso --size 900 assets-src/harbor/lighthouse.sculta",
+    "sculta:harbor-bollard": "sculta eval --strict --scene --out src/renderer/src/assets/harbor/models/bollard.glb --render assets-src/harbor/bollard-preview.png --view iso --size 900 assets-src/harbor/bollard.sculta",
     "build:unpack": "pnpm run build && electron-builder --dir",
     "build:win": "pnpm run build && electron-builder --win",
     "build:win:zip": "pnpm run build && electron-builder --win --config.win.target=zip",

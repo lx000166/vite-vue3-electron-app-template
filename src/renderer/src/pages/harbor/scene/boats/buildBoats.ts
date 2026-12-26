@@ -11,13 +11,14 @@
  * 返回的根组 `name='boats'`，不加入 scene；由 HarborBoats 通过 primitive 挂载。
  * 共享材质/几何归 HarborRuntime；本文件直接创建（或经 helper 直接创建）的几何与屏幕材质
  * 登记在 WeakMap 中，由 disposeHarborBoats(root) 统一释放。
+ * 船用图集贴图由页面统一 loader 预加载，经 ctx.textures.boatsAtlas 只读借用，不在此创建或释放。
  */
 import type { Group, Material, Mesh, Vector3 } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
 import type { HarborBoatSpec, HarborPointXZ } from '../data/layout'
 import type { HarborDynamicRope } from '../utils/geometry'
 import { createHarborBoatResourceTracker, type HarborBoatResourceTracker } from './resources'
-import { BOAT_ATLAS, createBoatAtlasTexture } from './textures'
+import { BOAT_ATLAS } from './textures'
 import { addBoatHull, addHullWeathering, buildHullPanelGeometry, createBoatHull } from './hull'
 import { createBoatScreenMaterial } from './materials'
 import {
@@ -100,9 +101,12 @@ function populateBoats(
   const { THREE: t, geo: e, paint: n, mats: i, L: o, PAL: a, U: l } = ctx
   const c = root
   const h = e.rng(77)
-  const u = createBoatAtlasTexture(ctx)
+  // 图集直接沿用页面 loader 预加载的 1024² PNG（原 CanvasTexture 的绘制回调未消耗共享 RNG，
+  // 删除绘制不影响随机序列）；纹理所有权归页面 loader，材质仅引用其 map，不 dispose 纹理。
+  const u = ctx.textures.boatsAtlas
 
-  // ── 船体/贴花材质：图集纹理、旗面风摆修补、屏幕 ShaderMaterial 与玻璃 ──
+  // ── 船体/贴花材质：预加载图集纹理、旗面风摆修补、屏幕 ShaderMaterial 与玻璃 ──
+  // 贴花批：alphaTest 0.5、emissive 0.16、gloss 0.25；船旗：emissive 0.2 + boatFlagTex 修补
   const f = i.textured(u, { alphaTest: 0.5, emissive: 0.16, gloss: 0.25 })
   const m = i.textured(u, { emissive: 0.2 })
   i.patchToon(m, {

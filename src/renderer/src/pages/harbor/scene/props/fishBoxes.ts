@@ -2,12 +2,12 @@
  * 港景物产 — 原版 props 的 xx 段：两组水产鱼箱、泡沫保温箱、木托盘与塑料周转箱
  *
  * 全部细节逐项移植：白色泡沫箱（箱体、盒盖、卡扣、铆钉、贴纸、碎冰、鱼获、把手）、
- * 带绳索/浮球的塑料箱、木托盘、三张 Canvas 绘制并做旧的标签贴纸。
+ * 带绳索/浮球的塑料箱、木托盘、三张借用预加载 PNG 的鱼箱标签贴纸（做旧已烘入）。
  * 随机数统一来自 rng(77)，每次调用的消耗顺序与原版一致。
  */
 import type { Group, Material, Object3D } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
-import { FONT, type HarborPropFx, type HarborPropRegistry } from './propKit'
+import type { HarborPropFx, HarborPropRegistry } from './propKit'
 
 /** 泡沫箱内盛放物：碎冰 / 冰鲜鱼 / 空箱 */
 type FishBoxDisplay = 'fish' | 'ice' | null | undefined
@@ -56,25 +56,13 @@ export function buildFishBoxes(
   /** 鱼尾：共用的三棱锥（自建几何，卸载时释放） */
   const fishTail = registry.own(new three.ConeGeometry(0.09, 0.15, 3))
 
-  // ── 三张标签贴纸：CanvasTexture → 做旧 toon 材质 ───
+  // ── 三张标签贴纸：借用预加载 PNG 的默认 toon 材质（纹理归页面 loader 所有） ───
+  // 顺序与原标签一致：0「汐見漁協 12」、1「しおみ水産 07」、2「汐見港 鮮魚」
   const labels = [
-    '\u6C50\u898B\u6F01\u5354\u300012',
-    '\u3057\u304A\u307F\u6C34\u7523\u300007',
-    '\u6C50\u898B\u6E2F\u3000\u9BAE\u9B5A'
-  ].map((text, index) =>
-    mats.textured(
-      geo.canvasTexture(256, 64, (painter, width, height) => {
-        painter.fillStyle = '#eef3ee'
-        painter.fillRect(0, 0, width, height)
-        painter.fillStyle = ['#2f6f98', '#c4544a', '#2c4a63'][index]
-        painter.font = `bold 34px ${FONT}`
-        painter.textAlign = 'center'
-        painter.textBaseline = 'middle'
-        painter.fillText(text, width / 2, height / 2 + 2)
-        propFx.weather(painter, width, height, 5 + index, { rust: 3, speck: 120, fade: 0.14 })
-      })
-    )
-  )
+    mats.textured(ctx.textures.fishBoxLabelCoop),
+    mats.textured(ctx.textures.fishBoxLabelSuisan),
+    mats.textured(ctx.textures.fishBoxLabelFresh)
+  ]
 
   /**
    * 摆一条冰鲜鱼（原版 xx 的 _）

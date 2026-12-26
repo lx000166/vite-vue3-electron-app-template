@@ -1,125 +1,58 @@
 <script setup lang="ts">
 /**
- * HarborLandscape — 山坡、挡土墙、台阶、四栋民家、道路牌与植被
+ * HarborLandscape — 山坡、岸线、原版灯塔组件
  *
  * 职责：
- * - 在本组件挂载周期内创建独立几何工具 kit，并取用运行时共享的 toon 材质库
- * - onMounted 后并行加载木纹水渍与津波避难路两张 PNG，设置 sRGB 与各向异性 8
- * - 贴图就绪且组件仍在挂载时构建并缓存 landscape 根 Group（shallowRef，避免深层代理）
- * - 卸载或加载中取消时释放贴图、kit 几何与构建器登记的专用几何，不释放共享材质
+ * - 接收页面统一 PNG loader 预加载好的贴图（组件只借用，不负责 dispose）
+ * - onMounted 时用 HarborRuntime 的共享构建上下文同步构建原版 Jg + jg 全量场景
+ * - 用 shallowRef 持有根组，通过 primitive 挂入 Tres scene
+ * - 卸载时释放本模块直接创建的几何/材质（共享 kit、共享材质库由 runtime 统一释放）
+ *
+ * 贴图加载、进入等待、分阶段挂载与错误态由页面 useHarborLoading 统一管理。
  */
-import { SRGBColorSpace, TextureLoader, type Group, type Texture } from 'three'
-import woodStainsUrl from '../../../../assets/harbor/textures/wood-stains.png?url'
-import evacuationSignUrl from '../../../../assets/harbor/textures/evacuation-sign.png?url'
+import { onMounted, onUnmounted, shallowRef } from 'vue'
+import type { Group } from 'three'
+import type { HarborTextureBundle } from '../assets/textureLoader'
 import { buildHarborLandscape, disposeHarborLandscape } from '../landscape/buildLandscape'
-import { getHarborMaterials } from '../resources'
-import { createHarborGeometryKit } from '../utils/geometry'
+import { getHarborBuildContext } from '../resources'
 
-/** 贴图加载结果：单张失败不提前打断另一张，便于统一释放已加载资源 */
-type TextureLoadResult = { ok: true; texture: Texture } | { ok: false; error: unknown }
+const props = defineProps<{
+  /** 统一 loader 预加载完成的 PNG 集合（含「津波避難路」告示牌） */
+  textures: HarborTextureBundle
+}>()
 
-// ── 本挂载周期的材质库引用与几何工具 ──────────────
-const materials = getHarborMaterials()
-const kit = createHarborGeometryKit()
-/** 构建完成的植被/建筑根组；shallowRef 只追踪引用替换 */
+const context = getHarborBuildContext()
+/** 构建完成的景观根组；shallowRef 只追踪引用替换，避免深层响应式代理 Three 对象 */
 const landscape = shallowRef<Group | null>(null)
-/** 本组件已成功加载、由本组件负责释放的贴图 */
-const loadedTextures = new Set<Texture>()
-/** 组件是否已卸载（用于丢弃迟到的加载/构建结果） */
+/** 同步构建期间组件是否已被卸载（onUnmounted 可能发生在异常/中断路径） */
 let disposed = false
 
-/** 释放本组件加载的全部贴图并清空登记 */
-function disposeLoadedTextures(): void {
-  for (const texture of loadedTextures) texture.dispose()
-  loadedTextures.clear()
-}
+onMounted(() => {
+  // 构建失败直接向上抛出，由页面 onErrorCaptured 切到错误遮罩；builder 已自行清理半成品自有资源
+  const root = buildHarborLandscape(context, { evacuationSign: props.textures.evacuationSign })
+  if (disposed) {
+    disposeHarborLandscape(root)
+    return
+  }
+  landscape.value = root
+})
 
-/** 释放本挂载周期由组件拥有的全部资源（共享材质除外） */
-function disposeOwnedResources(): void {
+onUnmounted(() => {
+  disposed = true
   if (landscape.value) {
     disposeHarborLandscape(landscape.value)
     landscape.value = null
   }
-  kit.dispose()
-  disposeLoadedTextures()
-}
-
-/** 加载单张贴图并设置港景色彩空间与各向异性；失败转为结果对象 */
-function loadTexture(loader: TextureLoader, url: string): Promise<TextureLoadResult> {
-  return loader.loadAsync(url).then(
-    (texture) => {
-      texture.colorSpace = SRGBColorSpace
-      texture.anisotropy = 8
-      loadedTextures.add(texture)
-      return { ok: true, texture } as const
-    },
-    (error: unknown) => ({ ok: false, error }) as const
-  )
-}
-
-// ── 挂载：加载两张 PNG 后构建山坡 ────────────────
-onMounted(() => {
-  const loader = new TextureLoader()
-  void Promise.all([loadTexture(loader, woodStainsUrl), loadTexture(loader, evacuationSignUrl)])
-    .then(([woodStainsResult, evacuationSignResult]) => {
-      if (!woodStainsResult.ok || !evacuationSignResult.ok) {
-        if (!disposed) {
-          const loadError = !woodStainsResult.ok
-            ? woodStainsResult.error
-            : evacuationSignResult.ok
-              ? undefined
-              : evacuationSignResult.error
-          console.error('[harbor] 山坡贴图加载失败', loadError)
-        }
-        disposeOwnedResources()
-        return
-      }
-
-      // 加载期间已卸载：两张贴图已登记，直接统一释放
-      if (disposed) {
-        disposeOwnedResources()
-        return
-      }
-
-      try {
-        const root = buildHarborLandscape(materials, kit, {
-          woodStains: woodStainsResult.texture,
-          evacuationSign: evacuationSignResult.texture
-        })
-        // 构建是同步的；这里仍防御性检查卸载标记，避免把已释放的根组挂回场景
-        if (disposed) {
-          disposeHarborLandscape(root)
-          disposeOwnedResources()
-          return
-        }
-        landscape.value = root
-      } catch (error) {
-        console.error('[harbor] 山坡构建失败', error)
-        disposeOwnedResources()
-      }
-    })
-    .catch((error: unknown) => {
-      // 兜底捕获设置贴图参数、意外同步异常等非加载器拒绝，避免未处理 Promise rejection
-      if (!disposed) console.error('[harbor] 山坡资源初始化失败', error)
-      disposeOwnedResources()
-    })
-})
-
-// ── 卸载：丢弃迟到结果并释放本组件资源 ────────────
-onUnmounted(() => {
-  disposed = true
-  disposeOwnedResources()
 })
 </script>
 
 <!--
-  HarborLandscape — 山坡景观组件
+  HarborLandscape — 原版山坡、岸线、建筑与灯塔根组
 
-  Props：无
-  Emits：无
+  Props:
+  - textures  统一 loader 预加载得到的 HarborTextureBundle（组件只借用；页面 loader 释放）
 
-  primitive 直接挂载 buildHarborLandscape 返回的根 Group（name = 'landscape'），
-  不把根组另行加入场景；未加载完成时不渲染任何内容。
+  单个 primitive 挂载 buildHarborLandscape 返回的根 Group（name = 'landscape'）。
 -->
 <template>
   <primitive v-if="landscape" :object="landscape" />

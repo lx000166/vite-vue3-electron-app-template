@@ -3,25 +3,23 @@
  *
  * 依次还原：晾网架（三跨钢管支架 + 四张交织风摆渔网 + 浮球串与垂网）、
  * 手摇绞盘（齿盘、卷筒、曲柄与底座锈屑）、吊杆（可轻摆的吊钩、吊索、盘绳）、
- * 成组浮标（车削浮体 + Canvas 编号环带 + 警示旗与串绳）、
+ * 成组浮标（车削浮体 + 预加载 PNG 编号环带 + 警示旗与串绳）、
  * 仓库外墙的挂钩风摆装饰网、玻璃浮球串、绿色盘绳与小渔篮。
  */
 import type { BufferGeometry, Group, Material, MeshToonMaterial, Object3D, Vector3 } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
-import { FONT, buildWovenNet, type HarborPropFx, type HarborPropRegistry } from './propKit'
+import { buildWovenNet, type HarborPropRegistry } from './propKit'
 
 /**
  * 构建码头作业装备（原版 _x）
  *
  * @param ctx 港景构建上下文
  * @param root props 根 Group
- * @param propFx 贴花/做旧辅助
  * @param registry 资源归属登记器
  */
 export function buildQuayEquipment(
   ctx: HarborBuildContext,
   root: Group,
-  propFx: HarborPropFx,
   registry: HarborPropRegistry
 ): void {
   const { THREE: three, geo, paint, mats, L, PAL } = ctx
@@ -464,34 +462,17 @@ export function buildQuayEquipment(
       [0, 1.34]
     ].map(([radius, height]) => new three.Vector2(radius, height))
     const lathe = registry.own(new three.LatheGeometry(profile, 24))
+    /** 浮标腰部编号环带可用的预加载贴图键 */
+    type BuoyBandKey = 'buoyBandShiomi07' | 'buoyBandThird3' | 'buoyBand12' | 'buoyBandShiomi5'
     /**
-     * 浮标腰部编号环带的 Canvas 贴图材质（原版 _x 的 T）
+     * 浮标腰部编号环带的贴图材质（原版 _x 的 T；改用预加载 PNG，做旧已烘入）
      *
-     * @param text 编号文字（重复三次）
-     * @param background 环带底色
-     * @param ink 文字色
-     * @param seed 做旧种子
+     * 沿用 mats.textured 的默认参数（emissive 0.12、gloss 0）；纹理归页面 loader 所有，不在此释放。
+     *
+     * @param bandKey 编号环带对应的预加载贴图键
      */
-    const stripeMaterial = (
-      text: string,
-      background: string,
-      ink: string,
-      seed: number
-    ): MeshToonMaterial =>
-      mats.textured(
-        geo.canvasTexture(512, 80, (painter, width, height) => {
-          painter.fillStyle = background
-          painter.fillRect(0, 0, width, height)
-          painter.fillStyle = ink
-          painter.font = `bold 58px ${FONT}`
-          painter.textAlign = 'center'
-          painter.textBaseline = 'middle'
-          for (let i = 0; i < 3; i++) {
-            painter.fillText(text, ((i + 0.5) * width) / 3, height / 2 + 3)
-          }
-          propFx.weather(painter, width, height, seed, { rust: 16, speck: 380, fade: 0.14 })
-        })
-      )
+    const stripeMaterial = (bandKey: BuoyBandKey): MeshToonMaterial =>
+      mats.textured(ctx.textures[bandKey])
     /**
      * 摆一只浮标（原版 _x 的 P）
      *
@@ -500,9 +481,7 @@ export function buildQuayEquipment(
      * @param z 局部 z
      * @param scale 整体缩放
      * @param bodyColor 浮体漆色
-     * @param text 环带编号
-     * @param bandColor 环带底色
-     * @param ink 环带文字色
+     * @param bandKey 环带编号对应的预加载贴图键
      * @param yaw 偏航
      * @param tiltX 俯仰（默认 0）
      * @param roll 侧倾（默认 0）
@@ -514,9 +493,7 @@ export function buildQuayEquipment(
       z: number,
       scale: number,
       bodyColor: string,
-      text: string,
-      bandColor: string,
-      ink: string,
+      bandKey: BuoyBandKey,
       yaw: number,
       tiltX = 0,
       roll = 0
@@ -528,7 +505,7 @@ export function buildQuayEquipment(
       geo.mesh(
         unit,
         registry.own(new three.CylinderGeometry(0.672, 0.672, 0.3, 32, 1, true)),
-        stripeMaterial(text, bandColor, ink, text.length + Math.round(scale * 10)),
+        stripeMaterial(bandKey),
         0,
         0.63,
         0
@@ -555,11 +532,11 @@ export function buildQuayEquipment(
       }
       return unit
     }
-    addBuoy(-0.9, 0, -0.3, 1, '#e8684a', '\u6C50 07', '#f4f0e2', '#8b3a30', 0.4)
-    addBuoy(0.7, 0, 0.3, 0.86, '#f6cf3a', '\u7B2C3', '#f4f0e2', '#2c4a63', -0.5)
-    addBuoy(-0.1, 0.45, 1.55, 0.68, '#f2f1e8', '12', '#d9584a', '#fbf4e4', 1.2, 1.15, 0.3)
+    addBuoy(-0.9, 0, -0.3, 1, '#e8684a', 'buoyBandShiomi07', 0.4)
+    addBuoy(0.7, 0, 0.3, 0.86, '#f6cf3a', 'buoyBandThird3', -0.5)
+    addBuoy(-0.1, 0.45, 1.55, 0.68, '#f2f1e8', 'buoyBand12', 1.2, 1.15, 0.3)
     // 带灯杆与橙色警示旗的青绿色浮标
-    const greenBuoy = addBuoy(2.05, 0, -0.8, 0.62, '#3f9c96', '\u6C50 5', '#f4f0e2', '#1f5f66', 0.2)
+    const greenBuoy = addBuoy(2.05, 0, -0.8, 0.62, '#3f9c96', 'buoyBandShiomi5', 0.2)
     geo.bar(greenBuoy, [0, 1.35, 0], [0, 4.1, 0], 0.045, steel, 6)
     geo.sphere(greenBuoy, 0.14, paint(PAL.red, { gloss: 0.8, emissive: 0.2 }), 0, 4.15, 0, 10)
     geo.box(

@@ -6,16 +6,16 @@
  * - 44 块不规则修补色斑与 520 个小圆污渍
  * - 系船柱底座色斑与三条金属固定片
  * - 三块矩形盖板、九处龟裂、排水篦子、圆形井盖
- * - 地面「１〜４」编号（CanvasTexture 做旧数字，透明贴花）
+ * - 地面「１〜４」编号（预加载 PNG 做旧数字，透明贴花）
  * - 八处碎石与落叶（二十面体 / 七边形圆片）
  *
  * 护轮坎沿码头临水边缘分段挤出带倒角的截面，随机在端部留缺口并塞入苔藓碎石，
  * 最后生成平铺的警示条纹 CanvasTexture 贴到坎体上。
  */
 import type { CanvasTexture, Material, Mesh, Vector3 } from 'three'
+import type { HarborTextureKey } from '../assets/textureLoader'
 import type { HarborBuildContext } from '../core/buildContext'
 import type { HarborTerrainScope } from './types'
-import { FONT } from './wallFrame'
 
 /**
  * 构建码头铺面（原版 Dg）
@@ -399,29 +399,16 @@ export function addQuayDeck(scope: HarborTerrainScope): void {
   strokeLine(-14, -16, -14, 10.4, 0.12, lineYellow, quayY + 0.004, 0.016)
   strokeLine(-14, 11, -14, 11.5, 0.12, lineYellow, quayY + 0.004, 0.016)
 
-  // ── 地面编号「１〜４」：CanvasTexture 绘字后随机挖蚀 90 个圆孔 ────────
-  const labelDefs: [string, number, number, number][] = [
-    ['\uFF11', -10.9, 12, 0],
-    ['\uFF12', -1.2, 11.7, 0],
-    ['\uFF13', 27, 11.8, 0],
-    ['\uFF14', -14.9, -6.5, Math.PI / 2]
+  // ── 地面编号「１〜４」：预加载 PNG（做旧数字已烘入），透明贴花不参与反射 ──
+  /** 四个地面编号的贴图键（按１〜４顺序，与位置、朝向一一对应；贴图归页面 loader 持有） */
+  const labelDefs: [HarborTextureKey, number, number, number][] = [
+    ['groundNumber1', -10.9, 12, 0],
+    ['groundNumber2', -1.2, 11.7, 0],
+    ['groundNumber3', 27, 11.8, 0],
+    ['groundNumber4', -14.9, -6.5, Math.PI / 2]
   ]
-  for (const [label, x, z, rotation] of labelDefs) {
-    const labelTexture = geo.canvasTexture(128, 128, (context) => {
-      context.clearRect(0, 0, 128, 128)
-      context.fillStyle = 'rgba(245,247,240,0.85)'
-      context.font = `bold 104px ${FONT}`
-      context.textAlign = 'center'
-      context.textBaseline = 'middle'
-      context.fillText(label, 64, 70)
-      context.globalCompositeOperation = 'destination-out'
-      const wear = geo.rng(label.charCodeAt(0))
-      for (let i = 0; i < 90; i++) {
-        context.beginPath()
-        context.arc(wear() * 128, wear() * 128, wear.range(1, 4), 0, 7)
-        context.fill()
-      }
-    })
+  for (const [textureKey, x, z, rotation] of labelDefs) {
+    const labelTexture = ctx.textures[textureKey]
     const labelGeometry = owned.geometry(new THREE.PlaneGeometry(0.95, 0.95))
     labelGeometry.rotateX(-Math.PI / 2)
     const labelMesh = noReflect(

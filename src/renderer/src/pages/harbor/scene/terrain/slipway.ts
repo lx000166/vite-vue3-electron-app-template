@@ -11,7 +11,7 @@
 import type { Vector3 } from 'three'
 import type { HarborTerrainScope } from './types'
 import { clipToFloor, layMasonryCourses } from './masonryBuilder'
-import { createWallFrame, FONT_SERIF, type HarborVec3, type HarborWallFrame } from './wallFrame'
+import { createWallFrame, type HarborVec3, type HarborWallFrame } from './wallFrame'
 
 /**
  * 构建下水斜坡（原版 Aw）
@@ -328,14 +328,8 @@ export function addSlipwayBoat(scope: HarborTerrainScope): void {
   }
 
   // ── 船名贴片「しおさい丸」：两舷各一面，按船壳切向与朝外法向贴放 ────
-  const nameTexture = geo.canvasTexture(256, 64, (g) => {
-    g.clearRect(0, 0, 256, 64)
-    g.fillStyle = 'rgba(38,66,84,0.85)'
-    g.font = `bold 44px ${FONT_SERIF}`
-    g.textAlign = 'center'
-    g.textBaseline = 'middle'
-    g.fillText('しおさい丸', 128, 34)
-  })
+  /** 船名贴图：预加载 PNG「しおさい丸」（256×64），归页面 loader 持有，本构建函数不释放 */
+  const nameTexture = ctx.textures.slipwayBoatName
   for (const side of [-1, 1]) {
     const angle = Math.PI / 2 - side * 1.2
     const position = hullPoint(0.56, angle, 0.07)

@@ -10,7 +10,7 @@
  */
 import { CircleGeometry, Shape, type Group } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
-import { HARBOR_FONT, type BuildingParts } from './buildingParts'
+import type { BuildingParts } from './buildingParts'
 
 /**
  * 构建仓库室内陈设并注册动态更新
@@ -33,7 +33,7 @@ export function buildWarehouseInterior(
     W: HarborBuildContext['L']['WAREHOUSE']
   }
 ): void {
-  const { geo: geoKit, paint, mats, PAL: palette } = ctx
+  const { geo: geoKit, paint, mats, PAL: palette, textures } = ctx
   const { span, sign, rand, stack, styro, crate, fish, ice, glow } = parts
   const { FL: floorY, TOP: topY, T: thickness, W: wh } = dims
   const iron = paint(palette.iron, { gloss: 0.5, emissive: 0.1 })
@@ -192,39 +192,11 @@ export function buildWarehouseInterior(
     20
   )
   dialHead.rotation.z = Math.PI / 2
-  // 圆盘刻度贴图
-  const dialTexture = geoKit.canvasTexture(256, 256, (surface) => {
-    surface.fillStyle = '#f7f4e6'
-    surface.beginPath()
-    surface.arc(128, 128, 126, 0, 7)
-    surface.fill()
-    surface.strokeStyle = '#2b3a44'
-    surface.fillStyle = '#2b3a44'
-    surface.lineWidth = 3
-    surface.font = `bold 24px ${HARBOR_FONT}`
-    surface.textAlign = 'center'
-    surface.textBaseline = 'middle'
-    for (let index = 0; index < 40; index++) {
-      const angle = (index / 40) * Math.PI * 2 - Math.PI / 2
-      const inner = index % 5 ? 110 : 100
-      surface.beginPath()
-      surface.moveTo(128 + Math.cos(angle) * inner, 128 + Math.sin(angle) * inner)
-      surface.lineTo(128 + Math.cos(angle) * 120, 128 + Math.sin(angle) * 120)
-      surface.stroke()
-      if (index % 5 === 0) {
-        surface.fillText(
-          String((index / 5) * 25),
-          128 + Math.cos(angle) * 80,
-          128 + Math.sin(angle) * 80
-        )
-      }
-    }
-    surface.fillText('kg', 128, 170)
-  })
+  // 圆盘刻度贴图借用页面 loader 预加载的 PNG，组件只借用不释放
   const dialFace = geoKit.mesh(
     root,
     parts.ownGeometry(new CircleGeometry(0.32, 24)),
-    mats.textured(dialTexture, { emissive: 0.3 }),
+    mats.textured(textures.weightDial, { emissive: 0.3 }),
     dialX - 0.515,
     floorY + 1.66,
     dialZ
@@ -304,67 +276,9 @@ export function buildWarehouseInterior(
   )
 
   // ── 吊挂牌「本日の競り値、12月24日」 ───────────────
-  const priceBoardTexture = geoKit.canvasTexture(1024, 512, (surface, width, height) => {
-    surface.fillStyle = '#2d5a52'
-    surface.fillRect(0, 0, width, height)
-    const grain = geoKit.rng(31)
-    for (let index = 0; index < 500; index++) {
-      surface.fillStyle = `rgba(220,240,230,${grain() * 0.05})`
-      surface.fillRect(grain() * width, grain() * height, 20 + grain() * 90, 2 + grain() * 10)
-    }
-    surface.textBaseline = 'middle'
-    surface.textAlign = 'center'
-    surface.fillStyle = '#fff3b0'
-    surface.font = `bold 66px ${HARBOR_FONT}`
-    surface.fillText('本日の競り値、12月24日', width / 2, 56)
-    surface.strokeStyle = 'rgba(240,250,240,0.85)'
-    surface.lineWidth = 5
-    surface.beginPath()
-    surface.moveTo(40, 100)
-    surface.lineTo(width - 40, 104)
-    surface.stroke()
-    surface.textAlign = 'left'
-    surface.font = `bold 56px ${HARBOR_FONT}`
-    const fishPrices = [
-      ['アジ', '¥480'],
-      ['サバ', '¥360'],
-      ['イワシ', '¥220'],
-      ['イカ', '¥920']
-    ]
-    const premiumPrices = [
-      ['マダイ', '¥1,850'],
-      ['ヒラメ', '¥2,300'],
-      ['サザエ', '¥1,100'],
-      ['ワカメ', '¥300']
-    ]
-    fishPrices.forEach(([name, price], index) => {
-      surface.fillStyle = '#f4fbf4'
-      surface.fillText(name, 48, 160 + index * 80)
-      surface.fillStyle = '#ffd98a'
-      surface.fillText(price, 270, 160 + index * 80)
-    })
-    premiumPrices.forEach(([name, price], index) => {
-      surface.fillStyle = '#f4fbf4'
-      surface.fillText(name, 530, 160 + index * 80)
-      surface.fillStyle = index === 1 ? '#ff9d8a' : '#ffd98a'
-      surface.fillText(price, 760, 160 + index * 80)
-    })
-    surface.fillStyle = '#bfeee8'
-    surface.font = `38px ${HARBOR_FONT}`
-    surface.fillText('/kg　　午後は雨のち晴れ　氷は節約！', 48, height - 30)
-    surface.strokeStyle = '#bfeee8'
-    surface.lineWidth = 4
-    surface.beginPath()
-    surface.ellipse(930, height - 40, 42, 20, 0, 0, 7)
-    surface.moveTo(888, height - 40)
-    surface.lineTo(860, height - 62)
-    surface.lineTo(860, height - 18)
-    surface.lineTo(888, height - 40)
-    surface.stroke()
-  })
   const boardZ = wh.z0 + thickness
   span(root, -23.92, -19.48, floorY + 1.3, floorY + 3.55, boardZ + 0.02, boardZ + 0.07, woodDark)
-  sign(root, priceBoardTexture, 4.2, 2.05, -21.7, floorY + 2.43, boardZ + 0.085, 0, {
+  sign(root, textures.auctionBoard, 4.2, 2.05, -21.7, floorY + 2.43, boardZ + 0.085, 0, {
     emissive: 0.35
   })
   span(root, -23.9, -19.5, floorY + 1.27, floorY + 1.33, boardZ + 0.02, boardZ + 0.2, wood)
@@ -470,47 +384,34 @@ export function buildWarehouseInterior(
   })
 
   // ── 潮汐表（左墙小挂牌） ──────────────────────────
-  const tideTexture = geoKit.canvasTexture(256, 320, (surface, width, height) => {
-    surface.fillStyle = '#fbf8ee'
-    surface.fillRect(0, 0, width, height)
-    surface.fillStyle = '#c4544a'
-    surface.fillRect(0, 0, width, 58)
-    surface.fillStyle = '#fff'
-    surface.font = `bold 38px ${HARBOR_FONT}`
-    surface.textAlign = 'center'
-    surface.fillText('潮汐表 12月', width / 2, 42)
-    surface.fillStyle = '#33505e'
-    surface.font = `18px ${HARBOR_FONT}`
-    for (let index = 0; index < 31; index++) {
-      const x = 22 + (index % 7) * 35
-      const y = 88 + Math.floor(index / 7) * 46
-      surface.fillStyle = index % 7 === 0 ? '#c4544a' : '#33505e'
-      surface.fillText(String(index + 1), x, y)
-      surface.fillStyle = '#3e7fa6'
-      surface.fillRect(x - 12, y + 8, 24 * (0.3 + ((index * 7) % 10) / 14), 6)
+  sign(
+    root,
+    textures.tideTable,
+    0.9,
+    1.12,
+    wh.x0 + thickness + 0.03,
+    floorY + 2.7,
+    -5.1,
+    Math.PI / 2,
+    {
+      emissive: 0.3
     }
-  })
-  sign(root, tideTexture, 0.9, 1.12, wh.x0 + thickness + 0.03, floorY + 2.7, -5.1, Math.PI / 2, {
-    emissive: 0.3
-  })
+  )
 
   // ── 安全警示牌「安全第一」 ────────────────────────
-  const safetyTexture = geoKit.canvasTexture(384, 256, (surface, width, height) => {
-    surface.fillStyle = '#f6cf3a'
-    surface.fillRect(0, 0, width, height)
-    surface.fillStyle = '#2b2f33'
-    surface.font = `bold 92px ${HARBOR_FONT}`
-    surface.textAlign = 'center'
-    surface.fillText('安全第一', width / 2, 112)
-    surface.font = `bold 40px ${HARBOR_FONT}`
-    surface.fillText('足元注意・手洗い励行', width / 2, 196)
-    surface.lineWidth = 12
-    surface.strokeStyle = '#2b2f33'
-    surface.strokeRect(8, 8, width - 16, height - 16)
-  })
-  sign(root, safetyTexture, 1.5, 1, wh.x0 + thickness + 0.03, floorY + 2.8, 0.9, Math.PI / 2, {
-    emissive: 0.3
-  })
+  sign(
+    root,
+    textures.safetySign,
+    1.5,
+    1,
+    wh.x0 + thickness + 0.03,
+    floorY + 2.8,
+    0.9,
+    Math.PI / 2,
+    {
+      emissive: 0.3
+    }
+  )
 
   // ── 木桌、砝码、搪瓷杯、热水瓶、茶壶、盆栽与簸箕 ───
   const tableX = -25.6

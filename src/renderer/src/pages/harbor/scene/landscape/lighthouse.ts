@@ -2,20 +2,18 @@
  * 港景原版灯塔 — landscape 后半段 jg 中灯塔区块（原版 1584–1824 行）的完整移植
  *
  * 在岸边堤角陈设之后、外海远堤之前构建，挂在 landscape 根组下的独立灯塔组：
- * - 八角塔基、白/朱红五段锥形条纹塔身、拱门与黄铜铭牌（CanvasTexture，明朝体竖排「汐見港灯台」）
+ * - 八角塔基、白/朱红五段锥形条纹塔身、拱门与黄铜铭牌（预加载 PNG，明朝体竖排「汐見港灯台」）
  * - 六扇带十字窗棂的圆形舷窗、环形平台、18 根栏杆立柱/横杆与斜撑、三处海鸥停栖点与两处檐口滴水点
  * - 灯室基座、十根铜窗棂、半透明雨珠玻璃、青/暖双色灯芯、四道黄铜箍与透镜、朱红穹顶与八条经肋、顶饰
  * - 两枚 NormalBlending 光晕、自定义加法混合 ShaderMaterial 双光束、`ctx.weather.lighthouse` 驱动的开灯/旋转/闪烁
  *
- * 该区块不消耗 jg 的随机数。通过 kit 创建的图元由 ctx.geo 释放，CanvasTexture 由 ctx.geo 持有；
- * 直接 new 的穹顶/铭牌/光束几何、光束 ShaderMaterial 与两枚 glow 的 SpriteMaterial 通过 ownership 登记释放。
+ * 该区块不消耗 jg 的随机数。通过 kit 创建的图元由 ctx.geo 释放，灯塔铭牌贴图由页面 loader 持有
+ * （光晕仍用 ctx.fx 的缓存纹理）；直接 new 的穹顶/铭牌/光束几何、光束 ShaderMaterial 与两枚 glow
+ * 的 SpriteMaterial 通过 ownership 登记释放。
  */
 import type { Group, Material } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
 import type { HarborShoreOwnership } from './shoreDetails'
-
-/** 明朝/衬线字体串（原版 geo.FONT_SERIF，逐字保留；用于塔身铭牌竖排文字） */
-const FONT_SERIF = '"Yu Mincho", "MS Mincho", "SimSun", serif'
 
 /**
  * 构建原版灯塔并挂到 landscape 根组（原版 jg 1584–1824 行）
@@ -103,24 +101,13 @@ export function buildHarborLighthouse(
   kit.box(doorGroup, 0.74, 0.07, 0.24, tint('#8b9693', 0.3), 0, 0.94, 0.04)
   kit.box(doorGroup, 0.7, 0.1, 0.3, stonePaint, 0, -0.07, 0.17)
 
-  // ── 门侧黄铜铭牌：96×192 CanvasTexture 竖排「汐見港灯台」 ──
+  // ── 门侧黄铜铭牌：预加载 PNG（96×192）竖排「汐見港灯台」 ──
   {
-    const plaqueTexture = kit.canvasTexture(96, 192, (draw, width, height) => {
-      draw.fillStyle = '#c9a45a'
-      draw.fillRect(0, 0, width, height)
-      draw.strokeStyle = '#6b4f22'
-      draw.lineWidth = 6
-      draw.strokeRect(5, 5, width - 10, height - 10)
-      draw.fillStyle = '#3c2c12'
-      draw.textAlign = 'center'
-      draw.font = `bold 30px ${FONT_SERIF}`
-      ;[...'汐見港灯台'].forEach((character, index) =>
-        draw.fillText(character, width / 2, 42 + index * 32)
-      )
-    })
+    /** 黄铜竖牌贴图：归页面 loader 持有，本构建函数不释放 */
+    const plaqueTexture = ctx.textures.lighthousePlaque
     const plaqueAngle = 0.55
     const plaqueRadius = radiusAt(shaftBaseY + 0.7) + 0.02
-    // 原版 new PlaneGeometry(0.19, 0.38)：直接创建的几何需登记，贴图/材质分别由 kit 与材质库释放
+    // 原版 new PlaneGeometry(0.19, 0.38)：直接创建的几何需登记，贴图由页面 loader 持有、材质由材质库释放
     const plaqueGeometry = ownership.ownGeometry(new THREE.PlaneGeometry(0.19, 0.38))
     const plaque = kit.mesh(
       tower,

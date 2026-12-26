@@ -1,16 +1,17 @@
 /**
  * 港景标识、风向袋与旗帜 — 原版 props 的 wx 段
  *
- * - 汐见渔港木制大招牌：Canvas 绘制港口名/告示/锚形线稿并做旧，双坡雨檐、花槽与小花
- * - 注意落水警示牌：Canvas 绘制黄色警示三角与波浪线稿，管柱、立板与橙白救生圈
+ * - 汐见渔港木制大招牌：借用预加载的 PNG 招牌面（已烘入做旧），双坡雨檐、花槽与小花
+ * - 注意落水警示牌：借用预加载的 PNG 警示面，管柱、立板与橙白救生圈
  * - 风向袋：固定风向基座 + 旋转风标 + 五节逐节摆动的红白布袋（onUpdate 逐帧驱动）
- * - 渔旗三面：大漁旗与两面小旗（原版 propsFlag 顶点风摆补丁、正反双面贴图）
+ * - 渔旗三面：大漁旗与两面小旗（橙底「漁」、黄底「汐」）均借用预加载的 PNG 旗面
+ *   （原版 propsFlag 顶点风摆补丁、正反双面贴图）
  * - 灯柱与风向袋之间的三角串旗：非索引 BufferGeometry，带 aSway 权重的五色风摆旗
  */
 import type { BufferGeometry, Group, Object3D, Side, Texture, Vector3 } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
 import type { HarborToonPatch } from '../materials/toon'
-import { FONT, FONT_SERIF, type HarborPropFx, type HarborPropRegistry } from './propKit'
+import type { HarborPropFx, HarborPropRegistry } from './propKit'
 
 /**
  * 构建标识、风向袋与旗帜（原版 wx）
@@ -40,55 +41,7 @@ export function buildSignsAndFlags(
   {
     const spot = L.PROPS.harborSign
     const board = geo.group(root, spot.x, quayY, spot.z, 0.32)
-    // ── 招牌面 1024×512：底、顶栏、港名、英文、锚形与告示 ──
-    const signMap = geo.canvasTexture(1024, 512, (painter, width, height) => {
-      painter.fillStyle = '#eef0e2'
-      painter.fillRect(0, 0, width, height)
-      painter.fillStyle = '#2f6f86'
-      painter.fillRect(0, 0, width, 62)
-      painter.fillStyle = '#f6f4e6'
-      painter.font = `bold 36px ${FONT}`
-      painter.textAlign = 'center'
-      painter.textBaseline = 'middle'
-      painter.fillText('\u6C50\u898B\u753A\u6F01\u696D\u5354\u540C\u7D44\u5408', width / 2, 33)
-      painter.fillStyle = '#23485c'
-      painter.font = `bold 176px ${FONT_SERIF}`
-      painter.fillText('\u6C50\u898B\u6F01\u6E2F', width / 2, 182)
-      painter.font = `36px ${FONT}`
-      painter.fillStyle = '#4b7180'
-      painter.fillText('SHIOMI FISHING PORT', width / 2, 296)
-      // 锚形线稿
-      painter.strokeStyle = '#4f9aa0'
-      painter.lineWidth = 8
-      painter.beginPath()
-      painter.moveTo(80, 480)
-      painter.lineTo(80, 345)
-      painter.lineTo(250, 345)
-      painter.moveTo(80, 400)
-      painter.lineTo(300, 400)
-      painter.stroke()
-      painter.fillStyle = '#d9584a'
-      painter.beginPath()
-      painter.arc(300, 400, 14, 0, Math.PI * 2)
-      painter.fill()
-      // 告示文字
-      painter.fillStyle = '#23485c'
-      painter.font = `30px ${FONT}`
-      painter.textAlign = 'left'
-      painter.fillText(
-        '\u3053\u306E\u4ED8\u8FD1\u3067\u306E\u3064\u308A\u30FB\u904A\u6CF3\u306F',
-        380,
-        366
-      )
-      painter.fillText(
-        '\u6F01\u8239\u306E\u51FA\u5165\u308A\u306B\u3054\u6CE8\u610F\u304F\u3060\u3055\u3044',
-        380,
-        410
-      )
-      painter.fillStyle = '#b4483e'
-      painter.fillText('\u662D\u548C\u4E94\u5341\u516B\u5E74\u3000\u6C50\u898B\u753A', 380, 460)
-      propFx.weather(painter, width, height, 31, { rust: 34, speck: 1600, fade: 0.14 })
-    })
+    // ── 招牌面：借用预加载的 PNG 贴图（做旧已烘入） ──
     // ── 双立柱与混凝土柱脚 ──────────────────────────
     for (const postX of [-2.05, 2.05]) {
       geo.box(board, 0.18, 3.3, 0.18, woodDark, postX, 1.65, -0.06)
@@ -96,7 +49,7 @@ export function buildSignsAndFlags(
     }
     // ── 木板、贴花、横档、边框与铆钉 ────────────────
     geo.box(board, 3.95, 2, 0.12, wood, 0, 2.05, -0.04)
-    propFx.decal(board, 3.75, 1.82, signMap, 0, 2.05, 0.03, { gloss: 0.2 })
+    propFx.decal(board, 3.75, 1.82, ctx.textures.harborSign, 0, 2.05, 0.03, { gloss: 0.2 })
     for (const railY of [1.08, 3.02]) geo.box(board, 4, 0.1, 0.17, woodDark, 0, railY, -0.02)
     for (const stileX of [-1.93, 1.93]) geo.box(board, 0.1, 2, 0.17, woodDark, stileX, 2.05, -0.02)
     for (const rivetX of [-1.93, 1.93]) {
@@ -151,68 +104,12 @@ export function buildSignsAndFlags(
   {
     const spot = L.PROPS.warnSign
     const sign = geo.group(root, spot.x + 2.7, quayY, spot.z - 0.55, 0.42)
-    // ── 警示面 512×640：黄底黑框、三角感叹符与落水小人 ──
-    const warnMap = geo.canvasTexture(512, 640, (painter, width, height) => {
-      painter.fillStyle = '#f7d445'
-      painter.fillRect(0, 0, width, height)
-      painter.strokeStyle = '#2b2f33'
-      painter.lineWidth = 16
-      painter.strokeRect(18, 18, width - 36, height - 36)
-      painter.beginPath()
-      painter.moveTo(width / 2, 52)
-      painter.lineTo(width - 90, 330)
-      painter.lineTo(90, 330)
-      painter.closePath()
-      painter.fillStyle = '#fdf8e8'
-      painter.fill()
-      painter.strokeStyle = '#d0453c'
-      painter.lineWidth = 24
-      painter.lineJoin = 'round'
-      painter.stroke()
-      // 三角内的落水者图示
-      painter.fillStyle = '#2b2f33'
-      painter.strokeStyle = '#2b2f33'
-      painter.lineWidth = 17
-      painter.lineCap = 'round'
-      painter.beginPath()
-      painter.arc(290, 172, 20, 0, Math.PI * 2)
-      painter.fill()
-      painter.beginPath()
-      painter.moveTo(268, 196)
-      painter.lineTo(230, 228)
-      painter.lineTo(266, 250)
-      painter.moveTo(258, 206)
-      painter.lineTo(302, 222)
-      painter.moveTo(230, 228)
-      painter.lineTo(198, 202)
-      painter.stroke()
-      // 两道蓝绿色水波
-      painter.lineWidth = 11
-      painter.strokeStyle = '#2f7f9e'
-      for (let wave = 0; wave < 2; wave++) {
-        painter.beginPath()
-        for (let x = 150; x <= 362; x += 4) {
-          const y = 278 + wave * 24 + Math.sin(x * 0.09) * 8
-          if (x === 150) painter.moveTo(x, y)
-          else painter.lineTo(x, y)
-        }
-        painter.stroke()
-      }
-      painter.textAlign = 'center'
-      painter.textBaseline = 'middle'
-      painter.fillStyle = '#b9352e'
-      painter.font = `bold 112px ${FONT}`
-      painter.fillText('\u6CE8\u610F\u843D\u6C34', width / 2, 438)
-      painter.fillStyle = '#2b2f33'
-      painter.font = `bold 40px ${FONT}`
-      painter.fillText('\u8DB3\u5143\u304C\u3059\u3079\u308A\u307E\u3059', width / 2, 540)
-      propFx.weather(painter, width, height, 63, { rust: 30, speck: 1200, fade: 0.13 })
-    })
+    // ── 警示面：借用预加载的 PNG 贴图（黄底黑框、三角感叹符与落水小人） ──
     // ── 钢管立柱、混凝土座、钢立板与贴花 ─────────────
     geo.cyl(sign, 0.07, 0.07, 2.5, steel, 0, 1.25, -0.06, 10)
     geo.cyl(sign, 0.22, 0.26, 0.14, paint(PAL.concreteDark), 0, 0.07, -0.06, 10)
     geo.box(sign, 1.26, 1.55, 0.06, steel, 0, 2.15, 0)
-    propFx.decal(sign, 1.2, 1.49, warnMap, 0, 2.15, 0.033, { gloss: 0.25 })
+    propFx.decal(sign, 1.2, 1.49, ctx.textures.dangerSign, 0, 2.15, 0.033, { gloss: 0.25 })
     for (const boltY of [1.55, 2.75]) geo.sphere(sign, 0.035, iron, 0, boltY, 0.05, 8)
     for (let i = 0; i < 4; i++) {
       geo.sphere(sign, 0.045, rust, 0.02, 0.4 + i * 0.27, -0, 8).scale.set(0.8, 2, 0.6)
@@ -381,77 +278,29 @@ export function buildSignsAndFlags(
     return flag
   }
 
-  // ── 大漁旗：藏蓝底、金色放射纹、红日、海浪、白字 ────
+  // ── 大漁旗：借用预加载的 PNG 旗面（藏蓝底、金色放射纹、红日、海浪、白字，做旧已烘入） ──
   {
-    const flagMap = geo.canvasTexture(512, 340, (painter, width, height) => {
-      painter.fillStyle = '#2f6fa6'
-      painter.fillRect(0, 0, width, height)
-      painter.fillStyle = '#f6cf3a'
-      for (let ray = 0; ray < 16; ray++) {
-        const angle = (ray / 16) * Math.PI * 2
-        painter.beginPath()
-        painter.moveTo(width * 0.5, height * 0.42)
-        painter.arc(width * 0.5, height * 0.42, 420, angle, angle + Math.PI / 20)
-        painter.closePath()
-        painter.fill()
-      }
-      painter.fillStyle = '#e24a3b'
-      painter.beginPath()
-      painter.arc(width * 0.5, height * 0.4, 112, 0, Math.PI * 2)
-      painter.fill()
-      // 两层蓝白海浪纹
-      for (let wave = 0; wave < 2; wave++) {
-        painter.fillStyle = wave ? '#eef7f2' : '#1f4f7c'
-        for (let x = -20; x < width + 40; x += 76) {
-          painter.beginPath()
-          painter.arc(x + wave * 38, height - 10 + wave * 16, 54, Math.PI, 0)
-          painter.fill()
-        }
-      }
-      painter.fillStyle = '#fdf7e6'
-      painter.strokeStyle = '#2b2f33'
-      painter.lineWidth = 10
-      painter.font = `bold 118px ${FONT_SERIF}`
-      painter.textAlign = 'center'
-      painter.textBaseline = 'middle'
-      painter.strokeText('\u5927\u6F01', width * 0.5, height * 0.42)
-      painter.fillText('\u5927\u6F01', width * 0.5, height * 0.42)
-      painter.font = `bold 40px ${FONT}`
-      painter.lineWidth = 6
-      painter.strokeText('\u6C50\u898B\u4E38', width * 0.14, 34)
-      painter.fillText('\u6C50\u898B\u4E38', width * 0.14, 34)
-      painter.fillStyle = '#e24a3b'
-      painter.fillRect(0, 0, 14, height)
-      propFx.weather(painter, width, height, 88, { rust: 3, speck: 700, fade: 0.1 })
-    })
     const mast = geo.group(root, -27.4, quayY, 22)
     mast.rotation.z = 0.05
     geo.cyl(mast, 0.055, 0.085, 5.2, woodDark, 0, 2.6, 0, 8)
     geo.cyl(mast, 0.3, 0.34, 0.26, paint(PAL.concreteDark), 0, 0.13, 0, 8)
     geo.sphere(mast, 0.11, paint(PAL.brass, { gloss: 1 }), 0, 5.27, 0, 10)
-    addFlag(mast, flagMap, 2.6, 1.7, 0, 4.25, 0)
+    addFlag(mast, ctx.textures.bigCatchFlag, 2.6, 1.7, 0, 4.25, 0)
     // 旗杆斜拉绳
     geo.bar(mast, [0, 4.4, 0], [1.3, 0.1, 1.1], 0.012, steel, 4)
   }
-  // ── 两面小渔旗：橙底「漁」与黄底「汐」 ──────────────
-  const smallFlags: [string, number, number, number][] = [
-    ['#e8684a', -12, 26.4, 2.6],
-    ['#f6cf3a', -11.2, 27, 2.2]
+  // ── 两面小渔旗：借用预加载 PNG 旗面（橙底「漁」、黄底「汐」，做旧已烘入） ──
+  /** 小渔旗的预加载贴图键：第一面橙底「漁」，第二面黄底「汐」 */
+  type SmallFlagTextureKey = 'flagFishery' | 'flagShiomi'
+  const smallFlags: [SmallFlagTextureKey, number, number, number][] = [
+    ['flagFishery', -12, 26.4, 2.6],
+    ['flagShiomi', -11.2, 27, 2.2]
   ]
-  smallFlags.forEach(([background, x, z, poleH], index) => {
+  smallFlags.forEach(([textureKey, x, z, poleH], index) => {
     const pole = geo.group(root, x, quayY, z)
     pole.rotation.z = index ? -0.1 : 0.08
     geo.cyl(pole, 0.028, 0.035, poleH, steel, 0, poleH / 2, 0, 6)
-    const flagMap = geo.canvasTexture(128, 96, (painter, width, height) => {
-      painter.fillStyle = background
-      painter.fillRect(0, 0, width, height)
-      painter.fillStyle = '#fdf7e6'
-      painter.font = `bold 52px ${FONT_SERIF}`
-      painter.textAlign = 'center'
-      painter.textBaseline = 'middle'
-      painter.fillText(index ? '\u6C50' : '\u6F01', width / 2, height / 2 + 3)
-    })
-    addFlag(pole, flagMap, 0.95, 0.68, 0, poleH - 0.4, 0)
+    addFlag(pole, ctx.textures[textureKey], 0.95, 0.68, 0, poleH - 0.4, 0)
   })
 
   // ═══ 五、灯柱到风向袋的三角串旗 ═══════════════════════

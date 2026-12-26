@@ -1,0 +1,102 @@
+# 港景系船柱 — Sculta-Pipe 源（Sculta 0.5.1；Z 向上，单位米）
+#
+# 几何基线：src/renderer/src/pages/harbor/scene/terrain/details.ts 的 addBollards（原版 Iw）。
+# 运行时只加载本资产一份 GLB，在九个系船柱点位复用（见 layout.ts 的 L.BOLLARDS）。
+# 局部坐标：GLB 导出后 Y-up，底座底面中心在原点（0, 0, 0），总高约 0.78 m，最大半径 0.44 m。
+# 源为 Z-up（x, y, z），GLB 导出自动映射为 (x, z, -y)：源中 +Z 即 GLB 的 +Y 向上，
+# 源中 +Y 对应 GLB 的 -Z，因此地脚螺栓在源 XY 平面内取 -angle 还原原版绕 Y 的相位。
+#
+# 在仓库根目录生成（sculta-3d@0.5.1，devDependency）：
+#   pnpm exec sculta eval --strict --scene \
+#     --out src/renderer/src/assets/harbor/models/bollard.glb \
+#     --render assets-src/harbor/bollard-preview.png --view iso --size 900 \
+#     assets-src/harbor/bollard.sculta
+#
+# 结构（11 个独立具名节点，不做布尔合并）：
+#   法兰底座、锈色衬圈、4 颗地脚螺栓（各自独立网格）、柱身、柱帽下层、柱帽上层、
+#   压扁球顶、水平吊环。螺栓/吊环保持独立小件，便于运行时按包围球判定 layers 与阴影。
+#
+# 三种材质名（运行时按名称映射回港景共享 toon 漆，PBR 数值仅导出/预览兜底用）：
+#   harbor_iron_dark  — 深铁 #323b43，运行时 paint('#323b43', { gloss: 0.45 })
+#   harbor_iron_light — 浅铁 PAL.ironLight #5d6b73，运行时 paint(PAL.ironLight, { gloss: 0.45 })
+#   harbor_rust       — 锈色 #8a5540，运行时 paint('#8a5540', { gloss: 0.2 })
+
+# ── 基线尺寸（layout.ts：BOLLARD_R = 0.22；柱顶相对码头面高 0.78）──
+bollard_r = 0.22
+cap_height = 0.78
+bolt_orbit = 0.36
+
+# ── 法兰底座：深铁圆台，下缘半径 0.44 / 上缘半径 0.40 / 高 0.08，中心 z = 0.04，20 边 ──
+# cone(r0=底半径, r1=顶半径, h)；原版 CylinderGeometry(0.40, 0.44, 0.08, 20)。
+flange = cone(0.44, 0.40, 0.08, segs=20) | move(0, 0, 0.04)
+  | mat("harbor_iron_dark", color=(0.196078, 0.231373, 0.262745), metallic=0.5, roughness=0.55)
+
+# ── 锈色衬圈：下半径 0.33 / 上半径 0.29 / 高 0.07，中心 z = 0.115，20 边 ──
+# 原版 CylinderGeometry(0.29, 0.33, 0.07, 20)；覆盖 z = 0.08 .. 0.15，与法兰上表面齐底。
+rust_ring = cone(0.33, 0.29, 0.07, segs=20) | move(0, 0, 0.115)
+  | mat("harbor_rust", color=(0.541176, 0.333333, 0.25098), metallic=0.1, roughness=0.8)
+
+# ── 四颗地脚螺栓：各自独立节点（禁止 union），半径 0.045 / 高 0.06 / 6 边，中心 z = 0.10 ──
+# 原版 angle = i * π / 2 + 0.6，位于 x = cos(angle) * 0.36、z(原版竖向) = 0.10、z(水平) = sin(angle) * 0.36。
+# Sculta 源坐标：x = cos(angle) * 0.36，y = -sin(angle) * 0.36（导出后 GLB z = -y = sin(angle) * 0.36）。
+bolt_1 = cyl(0.045, 0.06, segs=6) | move(cos(0 * pi / 2 + 0.6) * bolt_orbit, -sin(0 * pi / 2 + 0.6) * bolt_orbit, 0.10)
+  | mat("harbor_iron_light", color=(0.364706, 0.419608, 0.45098), metallic=0.5, roughness=0.55)
+
+bolt_2 = cyl(0.045, 0.06, segs=6) | move(cos(1 * pi / 2 + 0.6) * bolt_orbit, -sin(1 * pi / 2 + 0.6) * bolt_orbit, 0.10)
+  | mat("harbor_iron_light", color=(0.364706, 0.419608, 0.45098), metallic=0.5, roughness=0.55)
+
+bolt_3 = cyl(0.045, 0.06, segs=6) | move(cos(2 * pi / 2 + 0.6) * bolt_orbit, -sin(2 * pi / 2 + 0.6) * bolt_orbit, 0.10)
+  | mat("harbor_iron_light", color=(0.364706, 0.419608, 0.45098), metallic=0.5, roughness=0.55)
+
+bolt_4 = cyl(0.045, 0.06, segs=6) | move(cos(3 * pi / 2 + 0.6) * bolt_orbit, -sin(3 * pi / 2 + 0.6) * bolt_orbit, 0.10)
+  | mat("harbor_iron_light", color=(0.364706, 0.419608, 0.45098), metallic=0.5, roughness=0.55)
+
+# ── 柱身：上细下粗圆台，顶半径 0.22 * 0.93 = 0.2046 / 底半径 0.22 * 1.08 = 0.2376 / 高 0.50 ──
+# 中心 z = 0.38（覆盖 0.13 .. 0.63），20 边；原版 CylinderGeometry(radius * 0.93, radius * 1.08, 0.50, 20)。
+column = cone(bollard_r * 1.08, bollard_r * 0.93, 0.50, segs=20) | move(0, 0, 0.38)
+  | mat("harbor_iron_dark", color=(0.196078, 0.231373, 0.262745), metallic=0.5, roughness=0.55)
+
+# ── 柱帽下层：下半径 0.27 / 上半径 0.34 / 高 0.07，中心 z = 0.625，22 边 ──
+cap_lower = cone(0.27, 0.34, 0.07, segs=22) | move(0, 0, cap_height - 0.155)
+  | mat("harbor_iron_dark", color=(0.196078, 0.231373, 0.262745), metallic=0.5, roughness=0.55)
+
+# ── 柱帽上层：下半径 0.34 / 上半径 0.32 / 高 0.06，中心 z = 0.69，22 边 ──
+cap_upper = cone(0.34, 0.32, 0.06, segs=22) | move(0, 0, cap_height - 0.09)
+  | mat("harbor_iron_dark", color=(0.196078, 0.231373, 0.262745), metallic=0.5, roughness=0.55)
+
+# ── 压扁球顶：SphereGeometry(radius 0.32, widthSegments 22, heightSegments 15) ──
+# 原版中心 y = capHeight - 0.061 = 0.719，mesh.scale.y = 0.19；竖直厚度 2 * 0.32 * 0.19 = 0.1216，
+# 顶端 z = 0.719 + 0.0608 = 0.7798（总高基线约 0.78）。Sculta 先非均匀 scale 再平移。
+dome = sphere(0.32, segs=22, rings=15) | scale(1, 1, 0.19) | move(0, 0, cap_height - 0.061)
+  | mat("harbor_iron_dark", color=(0.196078, 0.231373, 0.262745), metallic=0.5, roughness=0.55)
+
+# ── 水平吊环：torus(major 0.235, tube 0.018, radialSegments 6, tubularSegments 24)，中心 z = 0.60 ──
+# 原版 TorusGeometry 的 radialSegments=6 是管截面环圈数（Sculta 的 rings=6），
+# tubularSegments=24 是绕主轴的段数（Sculta 的 segs=24）。
+# 原版几何在 XY 平面，绕 X 轴旋转 π/2 后水平；Sculta 的 torus 默认就在水平 XY 平面，
+# 导出为 Y-up 后即落在 GLB 的 XZ 平面，无需再旋转。
+lifting_ring = torus(0.235, 0.018, segs=24, rings=6) | move(0, 0, 0.62 - 0.02)
+  | mat("harbor_iron_light", color=(0.364706, 0.419608, 0.45098), metallic=0.5, roughness=0.55)
+
+# ── 契约校验：底面接地、整体总高与最大包围尺寸 ──
+assert grounded(flange, z=0)
+assert abs(size_z(flange) - 0.08) < 0.001
+assert abs(size_x(flange) - 0.88) < 0.001
+assert abs(size_y(flange) - 0.88) < 0.001
+
+# 球顶压扁后的竖向厚度与顶端高度（0.719 + 0.1216 / 2 = 0.7798）
+assert abs(size_z(dome) - 0.1216) < 0.001
+assert abs((cap_height - 0.061) + size_z(dome) / 2 - 0.7798) < 0.001
+assert abs((0.719 + size_z(dome) / 2) - 0.78) < 0.001
+
+# 其余部件的竖向落位（与原版中心高度 ± 半高一致）
+assert grounded(rust_ring, z=0.08)
+assert grounded(column, z=0.13)
+assert grounded(bolt_1, z=0.07)
+assert grounded(bolt_2, z=0.07)
+assert grounded(bolt_3, z=0.07)
+assert grounded(bolt_4, z=0.07)
+assert grounded(lifting_ring, z=0.5844, tol=0.001)
+assert grounded(dome, z=0.6582, tol=0.001)
+assert grounded(cap_lower, z=0.59, tol=0.001)
+assert grounded(cap_upper, z=0.66, tol=0.001)

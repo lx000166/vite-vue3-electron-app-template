@@ -19,7 +19,7 @@ import {
   type MeshToonMaterial
 } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
-import { HARBOR_FONT, HARBOR_FONT_SERIF, type BuildingParts } from './buildingParts'
+import type { BuildingParts } from './buildingParts'
 
 /** 候船室内构建所需的外部材质与尺寸（原版 n） */
 export interface WaitingRoomInteriorOptions {
@@ -57,7 +57,7 @@ export function buildWaitingRoomInterior(
   root: Group,
   opts: WaitingRoomInteriorOptions
 ): void {
-  const { geo: geoKit, paint, mats, PAL: palette } = ctx
+  const { geo: geoKit, paint, mats, PAL: palette, textures } = ctx
   const { span, sign, rand } = parts
   const {
     FL: floorY,
@@ -159,82 +159,22 @@ export function buildWaitingRoomInterior(
   geoKit.cyl(root, 0.045, 0.045, 0.07, porcelain, -21.15, floorY + 0.99, 14.4, 8)
 
   // ── 船班时刻表 ────────────────────────────────────
-  const timetableTexture = geoKit.canvasTexture(640, 512, (surface, width, height) => {
-    surface.fillStyle = '#ece7d2'
-    surface.fillRect(0, 0, width, height)
-    surface.fillStyle = '#4c7590'
-    surface.fillRect(0, 0, width, 82)
-    surface.fillStyle = '#f7f4e4'
-    surface.textAlign = 'center'
-    surface.textBaseline = 'middle'
-    surface.font = `bold 46px ${HARBOR_FONT}`
-    surface.fillText('汐見港　船の時刻表', width / 2, 43)
-    surface.fillStyle = '#6a8494'
-    surface.font = `bold 30px ${HARBOR_FONT}`
-    const columns = ['汐見 発', '青島 着', '青島 発', '汐見 着']
-    columns.forEach((label, index) => surface.fillText(label, 90 + index * 153, 118))
-    const rows = [
-      ['6:40', '7:05', '7:20', '7:45'],
-      ['9:10', '9:35', '9:50', '10:15'],
-      ['11:30', '11:55', '12:10', '12:35'],
-      ['14:00', '14:25', '14:40', '15:05'],
-      ['16:20', '16:45', '17:00', '17:25'],
-      ['18:10', '18:35', '18:50', '19:15']
-    ]
-    surface.font = `36px ${HARBOR_FONT}`
-    rows.forEach((row, index) => {
-      const y = 166 + index * 52
-      if (index % 2) {
-        surface.fillStyle = 'rgba(110,160,170,0.18)'
-        surface.fillRect(16, y - 26, width - 32, 52)
-      }
-      surface.fillStyle = index === 4 ? '#b4544a' : '#3f5a68'
-      row.forEach((time, column) => surface.fillText(time, 90 + column * 153, y))
-    })
-    surface.fillStyle = '#8a9a98'
-    surface.font = `24px ${HARBOR_FONT}`
-    surface.fillText('※荒天の場合は欠航することがあります', width / 2, height - 24)
-    const speckle = geoKit.rng(13)
-    for (let index = 0; index < 220; index++) {
-      surface.fillStyle = `rgba(250,246,228,${0.12 + speckle() * 0.3})`
-      surface.fillRect(speckle() * width, speckle() * height, 3 + speckle() * 26, 1 + speckle() * 6)
-    }
-  })
   span(root, -23.42, -20.58, floorY + 1.22, floorY + 3.55, innerZ + 0.02, innerZ + 0.06, woodD)
-  sign(root, timetableTexture, 2.65, 2.14, -22, floorY + 2.385, innerZ + 0.075, 0, {
+  sign(root, textures.ferrySchedule, 2.65, 2.14, -22, floorY + 2.385, innerZ + 0.075, 0, {
     emissive: 0.3
   })
 
   // ── 圆形挂钟（汐見時計店）与动态指针/摆锤 ────────────
-  const clockFaceTexture = geoKit.canvasTexture(256, 256, (surface) => {
-    surface.fillStyle = '#fbf8ea'
-    surface.beginPath()
-    surface.arc(128, 128, 127, 0, 7)
-    surface.fill()
-    surface.fillStyle = '#2b3a44'
-    surface.textAlign = 'center'
-    surface.textBaseline = 'middle'
-    surface.font = `bold 30px ${HARBOR_FONT_SERIF}`
-    for (let hour = 1; hour <= 12; hour++) {
-      const angle = (hour / 12) * Math.PI * 2 - Math.PI / 2
-      surface.fillText(String(hour), 128 + Math.cos(angle) * 96, 128 + Math.sin(angle) * 96)
-    }
-    for (let minute = 0; minute < 60; minute++) {
-      const angle = (minute / 60) * Math.PI * 2
-      surface.fillRect(128 + Math.cos(angle) * 118 - 2, 128 + Math.sin(angle) * 118 - 2, 4, 4)
-    }
-    surface.font = `18px ${HARBOR_FONT}`
-    surface.fillText('汐見時計店', 128, 172)
-  })
   const clock = geoKit.group(root, -24.85, floorY + 2.75, innerZ + 0.02)
   clock.rotation.z = 0.14
   clock.userData.dynamic = true
   geoKit.cyl(clock, 0.6, 0.6, 0.12, woodD, 0, 0, 0.06, 28).rotation.x = Math.PI / 2
   geoKit.torus(clock, 0.54, 0.05, brass, 0, 0, 0.13, 8, 32)
+  // 钟面贴图借用页面 loader 预加载的 PNG，组件只借用不释放
   geoKit.mesh(
     clock,
     parts.ownGeometry(new CircleGeometry(0.52, 32)),
-    mats.textured(clockFaceTexture, { emissive: 0.32 }),
+    mats.textured(textures.clockFace, { emissive: 0.32 }),
     0,
     0,
     0.128
@@ -268,74 +208,13 @@ export function buildWaitingRoomInterior(
   geoKit.sphere(pendulum, 0.1, brass, 0, -0.45, 0, 12).scale.z = 0.3
 
   // ── 左墙两幅海报：渔火祭与津波避难场所 ───────────────
-  const festivalPosterTexture = geoKit.canvasTexture(256, 360, (surface, width, height) => {
-    const gradient = surface.createLinearGradient(0, 0, 0, height)
-    gradient.addColorStop(0, '#244a78')
-    gradient.addColorStop(1, '#e8835a')
-    surface.fillStyle = gradient
-    surface.fillRect(0, 0, width, height)
-    const fireworkRand = geoKit.rng(3)
-    for (let index = 0; index < 9; index++) {
-      const centerX = 40 + fireworkRand() * 176
-      const centerY = 50 + fireworkRand() * 140
-      surface.strokeStyle = ['#ffd98a', '#8fe6d8', '#ff9d8a'][index % 3]
-      surface.lineWidth = 3
-      for (let spoke = 0; spoke < 10; spoke++) {
-        const angle = (spoke / 10) * 6.28
-        surface.beginPath()
-        surface.moveTo(centerX + Math.cos(angle) * 9, centerY + Math.sin(angle) * 9)
-        surface.lineTo(centerX + Math.cos(angle) * 30, centerY + Math.sin(angle) * 30)
-        surface.stroke()
-      }
-    }
-    surface.fillStyle = '#fff6dc'
-    surface.textAlign = 'center'
-    surface.font = `bold 46px ${HARBOR_FONT_SERIF}`
-    surface.fillText('汐見の', width / 2, 260)
-    surface.fillText('漁火まつり', width / 2, 312)
-  })
-  sign(root, festivalPosterTexture, 1, 1.4, innerX + 0.035, floorY + 2.45, 17.7, Math.PI / 2, {
+  sign(root, textures.fireworksPoster, 1, 1.4, innerX + 0.035, floorY + 2.45, 17.7, Math.PI / 2, {
     emissive: 0.3
   })
 
-  const evacuationPosterTexture = geoKit.canvasTexture(256, 360, (surface, width, height) => {
-    surface.fillStyle = '#eef6f2'
-    surface.fillRect(0, 0, width, height)
-    surface.fillStyle = '#2f8f86'
-    surface.fillRect(0, 0, width, 70)
-    surface.fillRect(0, height - 60, width, 60)
-    surface.fillStyle = '#fff'
-    surface.textAlign = 'center'
-    surface.font = `bold 34px ${HARBOR_FONT}`
-    surface.fillText('津波避難場所', width / 2, 46)
-    surface.fillText('高台へ →', width / 2, height - 19)
-    surface.fillStyle = '#2f8f86'
-    surface.beginPath()
-    surface.moveTo(20, 260)
-    surface.lineTo(130, 120)
-    surface.lineTo(240, 260)
-    surface.fill()
-    surface.strokeStyle = '#3e7fa6'
-    surface.lineWidth = 9
-    for (let row = 0; row < 2; row++) {
-      surface.beginPath()
-      for (let x = 20; x <= 236; x += 6) {
-        surface.lineTo(x, 280 + row * 16 + Math.sin(x / 18) * 7)
-      }
-      surface.stroke()
-    }
+  sign(root, textures.tsunamiPoster, 0.95, 1.33, innerX + 0.035, floorY + 2.45, 16.3, Math.PI / 2, {
+    emissive: 0.3
   })
-  sign(
-    root,
-    evacuationPosterTexture,
-    0.95,
-    1.33,
-    innerX + 0.035,
-    floorY + 2.45,
-    16.3,
-    Math.PI / 2,
-    { emissive: 0.3 }
-  )
 
   // 左墙留言板底板、五张彩色便签
   span(root, innerX + 0.02, innerX + 0.06, floorY + 1.5, floorY + 3, 18.4, 19.55, woodD)

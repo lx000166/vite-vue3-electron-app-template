@@ -4,11 +4,12 @@
  * 珊瑚红机身 + 白色灯箱背板 + 三排商品（瓶装饮料 / 罐装饮料 / 高罐能量饮料），
  * 价签条与发光按钮、玻璃雨痕面板、顶部「潮風ドリンク」波浪招牌、
  * 冷热饮双色标贴、空罐回收提示贴纸、机身流锈、棚顶铁皮与杂物、侧挂蓝色回收桶。
- * 所有文字贴图保留原版 Canvas 绘制、字体与做旧参数。
+ * 顶部灯箱招牌、价签条、冷热饮标贴、空罐回收提示与回收桶标签均借用预加载 PNG 贴图
+ * （做旧已烘入；纹理归页面 loader 所有，这里只借用不释放）。
  */
 import type { Group, MeshToonMaterial } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
-import { FONT, type HarborPropFx, type HarborPropRegistry } from './propKit'
+import type { HarborPropFx, HarborPropRegistry } from './propKit'
 
 /**
  * 构建自动售货机（原版 Mx）
@@ -72,20 +73,7 @@ export function buildVendingMachine(
     '#7c6fb0'
   ]
   const shelfYs = [1.06, 1.49, 1.92]
-  const priceStrip = geo.canvasTexture(512, 48, (painter, width, height) => {
-    painter.fillStyle = '#eef6f4'
-    painter.fillRect(0, 0, width, height)
-    painter.font = `bold 24px ${FONT}`
-    painter.textAlign = 'center'
-    painter.textBaseline = 'middle'
-    ;['\u00A5120', '\u00A5130', '\u00A5120', '\u00A5150', '\u00A5110', '\u00A5130'].forEach(
-      (price, index) => {
-        painter.fillStyle = '#24404c'
-        painter.fillText(price, ((index + 0.5) * width) / 6, height / 2 + 1)
-      }
-    )
-  })
-  const priceMaterial = mats.unlit(priceStrip)
+  const priceMaterial = mats.unlit(ctx.textures.vendingPriceStrip)
 
   // ── 三层货架与商品 ────────────────────────────────
   shelfYs.forEach((shelfY, rowIndex) => {
@@ -180,38 +168,11 @@ export function buildVendingMachine(
   for (const frameX of [-0.735, 0.435]) geo.box(unit, 0.05, 1.38, 0.05, trim, frameX, 1.6, 0.47)
   for (const frameY of [0.91, 2.29]) geo.box(unit, 1.22, 0.05, 0.05, trim, -0.15, frameY, 0.47)
 
-  // ── 顶部「潮風ドリンク」灯箱招牌 ────────────────────
-  const banner = geo.canvasTexture(512, 128, (painter, width, height) => {
-    const wash = painter.createLinearGradient(0, 0, 0, height)
-    wash.addColorStop(0, '#e9fbff')
-    wash.addColorStop(1, '#bfeaf0')
-    painter.fillStyle = wash
-    painter.fillRect(0, 0, width, height)
-    painter.fillStyle = '#ffd25a'
-    painter.beginPath()
-    painter.arc(62, 64, 34, 0, Math.PI * 2)
-    painter.fill()
-    painter.strokeStyle = '#2f9aa6'
-    painter.lineWidth = 7
-    for (let wave = 0; wave < 3; wave++) {
-      painter.beginPath()
-      for (let x = 100; x <= width - 12; x += 4) {
-        const y = 92 + wave * 12 + Math.sin(x * 0.055 + wave) * 5
-        if (x === 100) painter.moveTo(x, y)
-        else painter.lineTo(x, y)
-      }
-      painter.stroke()
-    }
-    painter.fillStyle = '#1f5f78'
-    painter.font = `bold 54px ${FONT}`
-    painter.textAlign = 'center'
-    painter.textBaseline = 'middle'
-    painter.fillText('\u6F6E\u98A8\u30C9\u30EA\u30F3\u30AF', width / 2 + 34, 48)
-  })
+  // ── 顶部「潮風ドリンク」灯箱招牌：借用预加载 PNG 贴图 ──
   geo.mesh(
     unit,
     registry.own(new three.PlaneGeometry(1.34, 0.26)),
-    mats.unlit(banner),
+    mats.unlit(ctx.textures.vendingHeader),
     -0.06,
     2.43,
     0.458
@@ -225,23 +186,10 @@ export function buildVendingMachine(
   geo.cyl(unit, 0.05, 0.05, 0.05, trim, 0.66, 1.8, 0.49, 12).rotation.x = Math.PI / 2
   geo.box(unit, 0.14, 0.11, 0.05, dark, 0.61, 1.19, 0.462)
 
-  // ── 冷/热饮双色标贴（上蓝「つめたい」/下橙「あったか」） ──
-  const temperatureSign = geo.canvasTexture(128, 256, (painter, width, height) => {
-    painter.fillStyle = '#3f8fd0'
-    painter.fillRect(0, 0, width, height / 2)
-    painter.fillStyle = '#e8684a'
-    painter.fillRect(0, height / 2, width, height / 2)
-    painter.fillStyle = '#fff'
-    painter.font = `bold 30px ${FONT}`
-    painter.textAlign = 'center'
-    '\u3064\u3081\u305F\u3044'.split('').forEach((char, index) => {
-      painter.fillText(char, width / 2, 30 + index * 28)
-    })
-    '\u3042\u3063\u305F\u304B'.split('').forEach((char, index) => {
-      painter.fillText(char, width / 2, height / 2 + 30 + index * 28)
-    })
+  // ── 冷/热饮双色标贴（上蓝「つめたい」/下橙「あったか」）：借用预加载 PNG ──
+  propFx.decal(unit, 0.2, 0.4, ctx.textures.vendingTemperatureSign, 0.61, 2.2, 0.458, {
+    emissive: 0.3
   })
-  propFx.decal(unit, 0.2, 0.4, temperatureSign, 0.61, 2.2, 0.458, { emissive: 0.3 })
 
   // ── 取货口挡板与翻板 ──────────────────────────────
   geo.box(unit, 0.86, 0.3, 0.04, dark, -0.2, 0.42, 0.458)
@@ -250,18 +198,8 @@ export function buildVendingMachine(
   geo.box(unit, 0.8, 0.14, 0.02, paint('#48606c', { gloss: 0.9 }), -0.2, 0.47, 0.485).rotation.x =
     -0.25
 
-  // ── 空罐回收提示贴纸 ──────────────────────────────
-  const recycleNotice = geo.canvasTexture(256, 64, (painter, width, height) => {
-    painter.fillStyle = '#f6f1df'
-    painter.fillRect(0, 0, width, height)
-    painter.fillStyle = '#b24f47'
-    painter.font = `bold 28px ${FONT}`
-    painter.textAlign = 'center'
-    painter.textBaseline = 'middle'
-    painter.fillText('\u3042\u304D\u7F36\u306F\u56DE\u53CE\u7BB1\u3078', width / 2, height / 2 + 1)
-    propFx.weather(painter, width, height, 21, { rust: 4, speck: 140, fade: 0.1 })
-  })
-  propFx.decal(unit, 0.78, 0.19, recycleNotice, -0.2, 0.77, 0.458)
+  // ── 空罐回收提示贴纸：借用预加载 PNG（做旧已烘入，默认 emissive） ──
+  propFx.decal(unit, 0.78, 0.19, ctx.textures.vendingRecycleNotice, -0.2, 0.77, 0.458)
 
   // ── 机身两侧锈斑（16 处）与底沿锈点（8 处） ─────────
   for (let i = 0; i < 16; i++) {
@@ -336,16 +274,8 @@ export function buildVendingMachine(
   for (const bandY of [0.1, 0.85]) {
     geo.torus(bin, 0.335, 0.02, trim, 0, bandY, 0, 4, 28).rotation.x = Math.PI / 2
   }
-  const binLabel = geo.canvasTexture(128, 64, (painter, width, height) => {
-    painter.fillStyle = '#f4f2e6'
-    painter.fillRect(0, 0, width, height)
-    painter.fillStyle = '#1f5f78'
-    painter.font = `bold 24px ${FONT}`
-    painter.textAlign = 'center'
-    painter.textBaseline = 'middle'
-    painter.fillText('\u304B\u3093\u30FB\u3073\u3093', width / 2, height / 2 + 1)
-  })
-  propFx.decal(bin, 0.36, 0.18, binLabel, 0, 0.55, 0.337)
+  // 回收桶标签：借用预加载 PNG（默认 emissive）
+  propFx.decal(bin, 0.36, 0.18, ctx.textures.vendingBinLabel, 0, 0.55, 0.337)
   // 滚落在地上的红色空罐
   geo
     .cyl(unit, 0.07, 0.07, 0.22, paint(PAL.red, { gloss: 0.9 }), -0.95, 0.072, 0.85, 12)

@@ -2,14 +2,15 @@
  * 港景地形 — 基座铜质铭牌、系船柱、岸壁铁梯与挂环/落水管件（原版 Cw / Iw / Lw）
  *
  * - Cw：基座正面（z = +30.4）的深色底座线脚、黄铜边框、渐变铜色蚀刻铭牌「汐見漁港」
- * - Iw：沿 L.BOLLARDS 生成九座系船柱（法兰盘、柱身、柱帽、吊环），并逐个注册海鸥停栖点
+ * - Iw：沿 L.BOLLARDS 克隆预加载的 Sculta 系船柱 GLB（法兰盘、螺栓、柱身、柱帽、吊环），
+ *       逐个注册海鸥停栖点；模板在页面 loading 阶段预加载完成，仍可参与首次静态合批
  * - Lw：五架岸边铁梯（弯管梯梁、踏棍、墙面固定脚、端盖），以及沿墙分布的系缆挂环、
  *       卸扣、橡胶垫片与落水管（部分带滴水点）
  */
-import type { Group } from 'three'
+import type { Group, Material, Mesh } from 'three'
 import type { HarborTerrainScope } from './types'
 import type { HarborWallFace } from '../data/layout'
-import { FONT, FONT_SERIF } from './wallFrame'
+import { getHarborBollardTemplate } from '../resources'
 
 /**
  * 构建基座正面铜质铭牌（原版 Cw）
@@ -33,35 +34,12 @@ export function addBaseNameplate(scope: HarborTerrainScope): void {
   }
   geo.rbox(root, 9.4, 0.6, 0.12, 0.05, brassPaint, 0, bottom - 0.45, rim + 0.02)
 
-  // ── 蚀刻铭牌贴图：1024×64 铜色拉丝渐变 + 内框 + 衬线港名 + 无衬线副标题 ──
-  const nameTexture = geo.canvasTexture(1024, 64, (g, width, height) => {
-    const gradient = g.createLinearGradient(0, 0, width, height)
-    gradient.addColorStop(0, '#d7a94e')
-    gradient.addColorStop(0.45, '#f6d88c')
-    gradient.addColorStop(0.6, '#e3b75c')
-    gradient.addColorStop(1, '#c9973f')
-    g.fillStyle = gradient
-    g.fillRect(0, 0, width, height)
-    g.strokeStyle = '#8a6426'
-    g.lineWidth = 3
-    g.strokeRect(6, 6, width - 12, height - 12)
-    g.fillStyle = '#4a3512'
-    g.textBaseline = 'middle'
-    g.textAlign = 'center'
-    g.font = `bold 40px ${FONT_SERIF}`
-    g.fillText('\u6C50 \u898B \u6F01 \u6E2F', width * 0.36, height * 0.53)
-    g.font = `bold 21px ${FONT}`
-    g.fillText(
-      '\u5929\u6C17\u96E8\u306E\u5348\u5F8C  \xB7  SHIOMI HARBOR 1/80',
-      width * 0.73,
-      height * 0.55
-    )
-  })
+  // ── 蚀刻铭牌：借用预加载的 PNG 贴图（铜色拉丝渐变 + 内框 + 港名与副标题） ──
   const planeGeometry = owned.geometry(new THREE.PlaneGeometry(9, 0.5))
   geo.mesh(
     root,
     planeGeometry,
-    mats.textured(nameTexture, { emissive: 0.22, gloss: 0.5 }),
+    mats.textured(ctx.textures.baseNameplate, { emissive: 0.22, gloss: 0.5 }),
     0,
     bottom - 0.45,
     rim + 0.085
@@ -81,40 +59,44 @@ export function addBollards(scope: HarborTerrainScope): void {
   const darkIron = paint('#323b43', { gloss: 0.45 })
   const paleIron = paint(PAL.ironLight, { gloss: 0.45 })
   const rustPaint = paint('#8a5540', { gloss: 0.2 })
-  const quayY = L.QUAY_Y
-  const radius = L.BOLLARD_R
   const topY = L.BOLLARD_TOP
+  /** GLB 材质名 → 原版共享 toon 漆（按名称显式映射，不读取 GLB 的 PBR 参数） */
+  const materialMap: Record<string, Material> = {
+    harbor_iron_dark: darkIron,
+    harbor_iron_light: paleIron,
+    harbor_rust: rustPaint
+  }
+
+  /**
+   * 克隆一份 Sculta 系船柱模板并按材质名替换为共享 paint
+   *
+   * 模板由页面统一 loader 预加载，保证首帧前所有子网格都已入组、能被静态合批和小件规则扫描。
+   * 共享几何保留；克隆仅替换材质引用并打开投影/接收阴影，不修改模板本身。
+   *
+   * @returns 可直接挂入柱位组的系船柱克隆
+   */
+  const instantiateBollard = (): Group => {
+    const model = getHarborBollardTemplate().clone(true)
+    model.traverse((object) => {
+      const mesh = object as Mesh
+      if (!mesh.isMesh) return
+      const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      const mappedMaterials = sourceMaterials.map((material) => {
+        const replacement = materialMap[material.name]
+        if (!replacement) throw new Error(`Unknown harbor bollard material: ${material.name}`)
+        return replacement
+      })
+      mesh.material = Array.isArray(mesh.material) ? mappedMaterials : mappedMaterials[0]
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+    })
+    return model
+  }
 
   for (const bollard of L.BOLLARDS) {
-    const group = geo.group(root, bollard.x, quayY, bollard.z)
-    // 法兰底座（深铁色大圆台 + 锈色衬圈）
-    geo.cyl(group, 0.4, 0.44, 0.08, darkIron, 0, 0.04, 0, 20)
-    geo.cyl(group, 0.29, 0.33, 0.07, rustPaint, 0, 0.115, 0, 20)
-    // 四颗地脚螺栓
-    for (let i = 0; i < 4; i++) {
-      const angle = (i * Math.PI) / 2 + 0.6
-      geo.cyl(
-        group,
-        0.045,
-        0.045,
-        0.06,
-        paleIron,
-        Math.cos(angle) * 0.36,
-        0.1,
-        Math.sin(angle) * 0.36,
-        6
-      )
-    }
-    // 柱身（上细下粗的圆台）
-    geo.cyl(group, radius * 0.93, radius * 1.08, 0.5, darkIron, 0, 0.38, 0, 20)
-    // 柱帽：两层圆台 + 压扁的球顶
-    const capHeight = topY - quayY
-    geo.cyl(group, 0.34, 0.27, 0.07, darkIron, 0, capHeight - 0.155, 0, 22)
-    geo.cyl(group, 0.32, 0.34, 0.06, darkIron, 0, capHeight - 0.09, 0, 22)
-    const dome = geo.sphere(group, 0.32, darkIron, 0, capHeight - 0.061, 0, 22)
-    dome.scale.y = 0.19
-    // 柱身吊环（平放的圆环）
-    geo.torus(group, 0.235, 0.018, paleIron, 0, 0.62 - 0.02, 0, 6, 24).rotation.x = Math.PI / 2
+    const group = geo.group(root, bollard.x, L.QUAY_Y, bollard.z)
+    // 一份 Sculta GLB 模板在九个柱位复用；坐标/朝向与原版 addBollards 完全一致
+    group.add(instantiateBollard())
     // 海鸥停栖点：注册在根组上的柱顶世界坐标
     ctx.addPerch(root, bollard.x, topY, bollard.z, 'bollard')
   }

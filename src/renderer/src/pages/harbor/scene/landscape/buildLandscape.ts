@@ -23,11 +23,8 @@ import {
   type Material,
   type Texture
 } from 'three'
-import type { HarborMaterials } from '../materials/toon'
 import { HARBOR_PALETTE } from '../data/palette'
-import type { HarborGeometryKit } from '../utils/geometry'
 import type { HarborBuildContext } from '../core/buildContext'
-import { getHarborBuildContext } from '../resources'
 import {
   HARBOR_HOUSES,
   HARBOR_LANDSCAPE_LEVELS,
@@ -47,10 +44,8 @@ import {
 } from './landscapeHelpers'
 import { buildShoreDetails } from './shoreDetails'
 
-/** 构建山坡所需的两张贴图（由 HarborLandscape 组件加载并设置 sRGB / anisotropy） */
+/** 构建山坡所需的贴图（由页面统一 PNG loader 预加载并设置 sRGB / anisotropy） */
 export interface HarborLandscapeTextures {
-  /** 原版木纹水渍贴图；当前 Jg / jg 参考内均无透明水渍平面调用，保留加载以兼容既有组件接口 */
-  woodStains: Texture
   /** 原版「津波避難路」告示牌贴图，本阶段用于唯一一块牌面 */
   evacuationSign: Texture
 }
@@ -75,8 +70,8 @@ const landscapeExtras = new WeakMap<Group, LandscapeExtras>()
 /**
  * 释放一次山坡/岸线构建所创建的专用几何与非共享材质
  *
- * 不释放 kit 自有几何与共享材质库内的材质。组件卸载时应先调用本函数；
- * 旧的本地 kit 模式再调用 kit.dispose()，新上下文模式由 HarborRuntime 统一释放 ctx.geo 与共享材质。
+ * 不释放共享几何工具 ctx.geo 与共享材质库内的材质。组件卸载时调用本函数；
+ * 共享几何工具与共享材质由 HarborRuntime 统一释放。
  * 重复调用无副作用。
  *
  * @param root buildHarborLandscape 返回的根组
@@ -98,39 +93,14 @@ export function disposeHarborLandscape(root: Group): void {
  * `userData.batchRoot = true` 由 HarborRuntime 静态合批消费。
  * 构建抛错时会释放已登记专用几何与非共享材质并原样抛出，kit 自有几何仍由调用方统一 dispose。
  *
- * 新代码与组件应优先使用 `(ctx, textures)` 重载；旧的 `(materials, kit, textures)` 重载
- * 继续兼容，并在内部取运行时上下文以接入 FX 注册。
- *
  * @param ctx 运行时共享构建上下文（材质库、几何工具、布局/配色、FX、停栖/滴水注册）
- * @param textures 已加载完成的木纹水渍与告示牌贴图
+ * @param textures 统一 loader 预加载完成的告示牌贴图
  * @returns 名为 landscape 的根 Group
  */
 export function buildHarborLandscape(
   ctx: HarborBuildContext,
   textures: HarborLandscapeTextures
-): Group
-export function buildHarborLandscape(
-  materials: HarborMaterials,
-  kit: HarborGeometryKit,
-  textures: HarborLandscapeTextures
-): Group
-export function buildHarborLandscape(
-  ctxOrMaterials: HarborBuildContext | HarborMaterials,
-  texturesOrKit: HarborLandscapeTextures | HarborGeometryKit,
-  maybeTextures?: HarborLandscapeTextures
 ): Group {
-  let ctx: HarborBuildContext
-  let textures: HarborLandscapeTextures
-  if ('geo' in ctxOrMaterials && 'fx' in ctxOrMaterials) {
-    ctx = ctxOrMaterials
-    textures = texturesOrKit as HarborLandscapeTextures
-  } else {
-    // 兼容第一轮组件调用：复用共享上下文中的 FX / 世界状态，几何与材质仍保持调用方传入
-    const materials = ctxOrMaterials
-    const kit = texturesOrKit as HarborGeometryKit
-    textures = maybeTextures as HarborLandscapeTextures
-    ctx = { ...getHarborBuildContext(), mats: materials, paint: materials.paint, geo: kit }
-  }
   const materials = ctx.mats
   const kit = ctx.geo
   const root = kit.group(null)
@@ -168,7 +138,7 @@ export function buildHarborLandscape(
       color: string,
       gloss = 0.15,
       emissive = 0
-    ): ReturnType<HarborMaterials['paint']> => materials.paint(color, { gloss, emissive })
+    ): ReturnType<HarborBuildContext['paint']> => materials.paint(color, { gloss, emissive })
 
     /** 挡土墙常规石块配色（原版 u） */
     const stoneColors = ['#a7b0aa', '#b6bcb2', '#959f9c', '#c3c6ba', '#8d9a8f']

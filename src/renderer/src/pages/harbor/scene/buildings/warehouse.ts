@@ -10,7 +10,7 @@
 import { Shape, type Group, type MeshToonMaterial } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
 import type { BuildingParts } from './buildingParts'
-import { HARBOR_FONT, HARBOR_FONT_SERIF } from './buildingParts'
+import { HARBOR_SILL_LIFT } from './buildingParts'
 import { buildWarehouseInterior } from './warehouseInterior'
 
 /**
@@ -27,7 +27,7 @@ export function buildWarehouse(
   root: Group,
   puddleMaterial: MeshToonMaterial
 ): void {
-  const { geo: geoKit, paint, mats, L, PAL, U } = ctx
+  const { geo: geoKit, paint, mats, L, PAL, U, textures } = ctx
   const { span, panels, sign, rust, rand, ice, blob, glassBatch, lightShaft, caustics, glow } =
     parts
   const wh = L.WAREHOUSE
@@ -239,7 +239,16 @@ export function buildWarehouse(
     crossbars = 1
   ): void => {
     const surfaceX = wh.x1 - 0.12
-    span(root, surfaceX - 0.1, surfaceX + 0.18, y0 - 0.1, y0, z0 - 0.08, z1 + 0.08, frameTeal)
+    span(
+      root,
+      surfaceX - 0.1,
+      surfaceX + 0.18,
+      y0 - 0.1,
+      y0 + HARBOR_SILL_LIFT,
+      z0 - 0.08,
+      z1 + 0.08,
+      frameTeal
+    )
     span(root, surfaceX - 0.1, surfaceX + 0.16, y1, y1 + 0.09, z0 - 0.08, z1 + 0.08, frameTeal)
     for (let index = 0; index <= bars + 1; index++) {
       const z = z0 + ((z1 - z0) * index) / (bars + 1)
@@ -261,7 +270,16 @@ export function buildWarehouse(
     crossbars = 1
   ): void => {
     const surfaceZ = wh.z1 - 0.12
-    span(root, x0 - 0.08, x1 + 0.08, y0 - 0.1, y0, surfaceZ - 0.1, surfaceZ + 0.18, frameTeal)
+    span(
+      root,
+      x0 - 0.08,
+      x1 + 0.08,
+      y0 - 0.1,
+      y0 + HARBOR_SILL_LIFT,
+      surfaceZ - 0.1,
+      surfaceZ + 0.18,
+      frameTeal
+    )
     span(root, x0 - 0.08, x1 + 0.08, y1, y1 + 0.09, surfaceZ - 0.1, surfaceZ + 0.16, frameTeal)
     for (let index = 0; index <= bars + 1; index++) {
       const x = x0 + ((x1 - x0) * index) / (bars + 1)
@@ -288,7 +306,7 @@ export function buildWarehouse(
       wh.x0 - 0.05,
       wh.x0 + wallThickness + 0.03,
       rect[2] - 0.08,
-      rect[2],
+      rect[2] + HARBOR_SILL_LIFT,
       rect[0] - 0.06,
       rect[1] + 0.06,
       frameTeal
@@ -541,23 +559,6 @@ export function buildWarehouse(
   span(root, wh.x1 - 0.02, wh.x1 + 0.06, wallTop - 0.08, wallTop + 0.04, wh.z0, wh.z1, trimTeal)
 
   // ── 门楣大招牌「汐見漁業協同組合」 ──────────────────
-  const combineSignTexture = geoKit.canvasTexture(1024, 140, (surface, width, height) => {
-    surface.fillStyle = '#f2ecd6'
-    surface.fillRect(0, 0, width, height)
-    surface.strokeStyle = '#2c4a63'
-    surface.lineWidth = 9
-    surface.strokeRect(10, 10, width - 20, height - 20)
-    surface.fillStyle = '#23425c'
-    surface.textAlign = 'center'
-    surface.textBaseline = 'middle'
-    surface.font = `bold 86px ${HARBOR_FONT_SERIF}`
-    surface.fillText('汐見漁業協同組合', width / 2, height / 2 + 5)
-    const speckle = geoKit.rng(9)
-    for (let index = 0; index < 260; index++) {
-      surface.fillStyle = speckle() < 0.7 ? 'rgba(242,236,214,0.7)' : 'rgba(170,96,56,0.45)'
-      surface.fillRect(speckle() * width, speckle() * height, 2 + speckle() * 9, 1 + speckle() * 4)
-    }
-  })
   span(
     root,
     wh.x1 + 0.03,
@@ -568,25 +569,12 @@ export function buildWarehouse(
     zMid + 3.3,
     frameTeal
   )
-  sign(root, combineSignTexture, 6.45, 0.78, wh.x1 + 0.1, wallTop + 0.54, zMid, Math.PI / 2, {
+  sign(root, textures.warehouseSign, 6.45, 0.78, wh.x1 + 0.1, wallTop + 0.54, zMid, Math.PI / 2, {
     emissive: 0.18
   })
 
-  // 竖幅招牌「第一荷捌所」
-  const auctionSignTexture = geoKit.canvasTexture(128, 384, (surface, width, height) => {
-    surface.fillStyle = '#2f6f7c'
-    surface.fillRect(0, 0, width, height)
-    surface.strokeStyle = '#f4f0df'
-    surface.lineWidth = 6
-    surface.strokeRect(8, 8, width - 16, height - 16)
-    surface.fillStyle = '#f4f0df'
-    surface.textAlign = 'center'
-    surface.font = `bold 66px ${HARBOR_FONT}`
-    ;[...'第一荷捌所'].forEach((char, index) => {
-      surface.fillText(char, width / 2, 78 + index * 68)
-    })
-  })
-  sign(root, auctionSignTexture, 0.48, 1.44, wh.x1 + 0.09, quayY + 2.3, -10.1, Math.PI / 2)
+  // ── 竖幅招牌「第一荷捌所」 ───────────────────────────
+  sign(root, textures.warehouseBanner, 0.48, 1.44, wh.x1 + 0.09, quayY + 2.3, -10.1, Math.PI / 2)
 
   // ── 落水管（三处，箍环固定） ──────────────────────
   const pipeMat = paint('#7f9ca1', { gloss: 0.5 })

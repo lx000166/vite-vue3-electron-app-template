@@ -11,7 +11,7 @@
 import type { Group, MeshToonMaterial } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
 import type { BuildingParts } from './buildingParts'
-import { HARBOR_FONT, HARBOR_FONT_SERIF } from './buildingParts'
+import { HARBOR_SILL_LIFT } from './buildingParts'
 import { buildWaitingRoomInterior } from './waitingRoomInterior'
 
 /**
@@ -28,7 +28,7 @@ export function buildWaitingRoom(
   root: Group,
   puddleMaterial: MeshToonMaterial
 ): void {
-  const { geo: geoKit, paint, mats, L, PAL: palette, U } = ctx
+  const { geo: geoKit, paint, mats, L, PAL: palette, U, textures } = ctx
   const { span, panels, sign, rust, rand, blob, glassBatch } = parts
   const room = L.WAITING_ROOM
   const quayY = L.QUAY_Y
@@ -150,7 +150,16 @@ export function buildWaitingRoom(
     woodDark
   )
   // 左墙大窗：窗台、竖梃与玻璃
-  span(root, room.x0 - 0.05, room.x0 + wallThickness + 0.04, 3.82, 3.9, 13.22, 15.18, tealFrame)
+  span(
+    root,
+    room.x0 - 0.05,
+    room.x0 + wallThickness + 0.04,
+    3.82,
+    3.9 + HARBOR_SILL_LIFT,
+    13.22,
+    15.18,
+    tealFrame
+  )
   span(root, room.x0 + 0.08, room.x0 + 0.14, 3.9, 5.1, 14.17, 14.23, tealFrame)
   glass.add(1.8, 1.2, room.x0 + 0.11, 4.5, 14.2, 0, Math.PI / 2)
 
@@ -578,23 +587,6 @@ export function buildWaitingRoom(
   rust(root, room.x1 + 0.03, quayY + 0.16, 14.3, 0.5, 0.3, Math.PI / 2)
 
   // ── 门头招牌「汐見港 待合所」 ────────────────────
-  const stationSignTexture = geoKit.canvasTexture(1024, 180, (surface, width, height) => {
-    surface.fillStyle = '#2f6f78'
-    surface.fillRect(0, 0, width, height)
-    surface.strokeStyle = '#f4f0dc'
-    surface.lineWidth = 7
-    surface.strokeRect(14, 14, width - 28, height - 28)
-    surface.fillStyle = '#f7f3e2'
-    surface.textAlign = 'center'
-    surface.textBaseline = 'middle'
-    surface.font = `bold 104px ${HARBOR_FONT_SERIF}`
-    surface.fillText('汐見港 待合所', width / 2, height / 2 + 6)
-    const speckle = geoKit.rng(5)
-    for (let index = 0; index < 200; index++) {
-      surface.fillStyle = speckle() < 0.7 ? 'rgba(130,190,190,0.45)' : 'rgba(181,104,60,0.5)'
-      surface.fillRect(speckle() * width, speckle() * height, 2 + speckle() * 10, 1 + speckle() * 4)
-    }
-  })
   for (const x of [-26.3, -21.7]) {
     geoKit.bar(root, [x, wallTop + 0.25, room.z1], [x, wallTop + 0.5, room.z1], 0.05, iron, 6)
   }
@@ -608,26 +600,16 @@ export function buildWaitingRoom(
     room.z1 + 0.04,
     tealFrame
   )
-  sign(root, stationSignTexture, 5.25, 0.9, -24, wallTop + 0.92, room.z1 + 0.05, 0, {
+  sign(root, textures.waitingRoomSign, 5.25, 0.9, -24, wallTop + 0.92, room.z1 + 0.05, 0, {
     emissive: 0.2
   })
 
   // ── 吊挂式站牌「のりば FERRY →」 ──────────────────
-  const ferrySignTexture = geoKit.canvasTexture(256, 128, (surface, width, height) => {
-    surface.fillStyle = '#f4f0dc'
-    surface.fillRect(0, 0, width, height)
-    surface.fillStyle = '#23505c'
-    surface.textAlign = 'center'
-    surface.font = `bold 56px ${HARBOR_FONT}`
-    surface.fillText('のりば', width / 2, 66)
-    surface.font = `26px ${HARBOR_FONT}`
-    surface.fillText('FERRY  →', width / 2, 108)
-  })
   geoKit.bar(root, [room.x1 + 0.05, 5.3, 19.3], [room.x1 + 0.75, 5.3, 19.3], 0.025, iron, 6)
   for (const side of [-1, 1]) {
     sign(
       root,
-      ferrySignTexture,
+      textures.platformSign,
       0.62,
       0.34,
       room.x1 + 0.46,

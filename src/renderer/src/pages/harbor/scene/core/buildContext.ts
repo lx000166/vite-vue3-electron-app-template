@@ -22,6 +22,7 @@ import type { HarborMaterials } from '../materials/toon'
 import type { HarborUniforms } from '../materials/uniforms'
 import type { harborFxPrimitives } from '../fx/primitives'
 import type { HarborGeometryKit } from '../utils/geometry'
+import type { HarborTextureBundle } from '../assets/textureLoader'
 
 /** 港景 TS builder 上下文（结构对应原版 c 的数据/工具字段） */
 export interface HarborBuildContext {
@@ -39,6 +40,8 @@ export interface HarborBuildContext {
   paint: HarborMaterials['paint']
   /** 几何工具与缓存（由运行时持有，卸载释放） */
   geo: HarborGeometryKit
+  /** 页面统一 loader 预加载完成的 PNG 贴图（只读借用；页面 loader 负责释放） */
+  textures: HarborTextureBundle
   /** FX 基础图元（glow/lightShaft/caustics/LAYER_NOREFLECT） */
   fx: typeof harborFxPrimitives
   /** 水/地两路平面反射 */

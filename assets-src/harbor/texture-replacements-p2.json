@@ -1,0 +1,219 @@
+{
+  "description": "港景剩余可 PNG 化纹理清单（P2，共 22 张）。tex-01（护轮坎警示条纹）与 tex-09（径向光晕）按建议继续保留运行时 Canvas。源文件来自 D:/DSH_workspace_default/arenaofbias-harbor-scene/textures；目标路径相对 src/renderer/src/assets/harbor/textures/。",
+  "parameters": {
+    "colorSpace": "SRGBColorSpace",
+    "anisotropy": 8,
+    "flipY": true,
+    "wrap": "ClampToEdgeWrapping"
+  },
+  "textures": [
+    {
+      "tex": 2,
+      "key": "slipwayBoatName",
+      "asset": "slipway-boat-name.png",
+      "width": 256,
+      "height": 64,
+      "alpha": "partial (transparent text)",
+      "usedBy": "terrain/slipway.ts"
+    },
+    {
+      "tex": 3,
+      "key": "groundNumber1",
+      "asset": "ground-number-1.png",
+      "width": 128,
+      "height": 128,
+      "alpha": "partial (transparent wear)",
+      "usedBy": "terrain/quayDeck.ts"
+    },
+    {
+      "tex": 4,
+      "key": "groundNumber2",
+      "asset": "ground-number-2.png",
+      "width": 128,
+      "height": 128,
+      "alpha": "partial (transparent wear)",
+      "usedBy": "terrain/quayDeck.ts"
+    },
+    {
+      "tex": 5,
+      "key": "groundNumber3",
+      "asset": "ground-number-3.png",
+      "width": 128,
+      "height": 128,
+      "alpha": "partial (transparent wear)",
+      "usedBy": "terrain/quayDeck.ts"
+    },
+    {
+      "tex": 6,
+      "key": "groundNumber4",
+      "asset": "ground-number-4.png",
+      "width": 128,
+      "height": 128,
+      "alpha": "partial (transparent wear)",
+      "usedBy": "terrain/quayDeck.ts"
+    },
+    {
+      "tex": 10,
+      "key": "lighthousePlaque",
+      "asset": "lighthouse-plaque.png",
+      "width": 96,
+      "height": 192,
+      "alpha": "opaque",
+      "usedBy": "landscape/lighthouse.ts"
+    },
+    {
+      "tex": 11,
+      "key": "rustStains",
+      "asset": "rust-stains.png",
+      "width": 128,
+      "height": 256,
+      "alpha": "partial (soft rust streaks)",
+      "usedBy": "buildings/buildingParts.ts"
+    },
+    {
+      "tex": 14,
+      "key": "weightDial",
+      "asset": "weight-dial.png",
+      "width": 256,
+      "height": 256,
+      "alpha": "opaque material on circular geometry",
+      "usedBy": "buildings/warehouseInterior.ts"
+    },
+    {
+      "tex": 21,
+      "key": "clockFace",
+      "asset": "clock-face.png",
+      "width": 256,
+      "height": 256,
+      "alpha": "opaque material on circular geometry",
+      "usedBy": "buildings/waitingRoomInterior.ts"
+    },
+    {
+      "tex": 24,
+      "key": "fishBoxLabelCoop",
+      "asset": "fish-box-label-coop.png",
+      "width": 256,
+      "height": 64,
+      "alpha": "opaque",
+      "usedBy": "props/fishBoxes.ts"
+    },
+    {
+      "tex": 25,
+      "key": "fishBoxLabelSuisan",
+      "asset": "fish-box-label-suisan.png",
+      "width": 256,
+      "height": 64,
+      "alpha": "opaque",
+      "usedBy": "props/fishBoxes.ts"
+    },
+    {
+      "tex": 26,
+      "key": "fishBoxLabelFresh",
+      "asset": "fish-box-label-fresh.png",
+      "width": 256,
+      "height": 64,
+      "alpha": "opaque",
+      "usedBy": "props/fishBoxes.ts"
+    },
+    {
+      "tex": 31,
+      "key": "vendingPriceStrip",
+      "asset": "vending-price-strip.png",
+      "width": 512,
+      "height": 48,
+      "alpha": "opaque",
+      "usedBy": "props/vendingMachine.ts"
+    },
+    {
+      "tex": 33,
+      "key": "vendingTemperatureSign",
+      "asset": "vending-temperature-sign.png",
+      "width": 128,
+      "height": 256,
+      "alpha": "opaque",
+      "usedBy": "props/vendingMachine.ts"
+    },
+    {
+      "tex": 34,
+      "key": "vendingRecycleNotice",
+      "asset": "vending-recycle-notice.png",
+      "width": 256,
+      "height": 64,
+      "alpha": "opaque",
+      "usedBy": "props/vendingMachine.ts"
+    },
+    {
+      "tex": 35,
+      "key": "vendingBinLabel",
+      "asset": "vending-bin-label.png",
+      "width": 128,
+      "height": 64,
+      "alpha": "opaque",
+      "usedBy": "props/vendingMachine.ts"
+    },
+    {
+      "tex": 39,
+      "key": "flagFishery",
+      "asset": "flag-fishery.png",
+      "width": 128,
+      "height": 96,
+      "alpha": "opaque",
+      "usedBy": "props/signsFlags.ts"
+    },
+    {
+      "tex": 40,
+      "key": "flagShiomi",
+      "asset": "flag-shiomi.png",
+      "width": 128,
+      "height": 96,
+      "alpha": "opaque",
+      "usedBy": "props/signsFlags.ts"
+    },
+    {
+      "tex": 41,
+      "key": "caseStickerBadge",
+      "asset": "case-sticker-badge.png",
+      "width": 128,
+      "height": 128,
+      "alpha": "partial (transparent sticker)",
+      "usedBy": "props/instrumentCases.ts"
+    },
+    {
+      "tex": 42,
+      "key": "caseStickerBand",
+      "asset": "case-sticker-band.png",
+      "width": 128,
+      "height": 128,
+      "alpha": "partial (transparent sticker)",
+      "usedBy": "props/instrumentCases.ts"
+    },
+    {
+      "tex": 43,
+      "key": "caseStickerAnimal",
+      "asset": "case-sticker-animal.png",
+      "width": 128,
+      "height": 128,
+      "alpha": "partial (transparent sticker)",
+      "usedBy": "props/instrumentCases.ts"
+    },
+    {
+      "tex": 44,
+      "key": "sheetMusic",
+      "asset": "sheet-music.png",
+      "width": 256,
+      "height": 340,
+      "alpha": "opaque",
+      "usedBy": "props/instrumentCases.ts"
+    }
+  ],
+  "keptCanvas": [
+    {
+      "tex": 1,
+      "reason": "护轮坎黄黑警示条纹：无文字、纯程序图形、RepeatWrapping"
+    },
+    {
+      "tex": 9,
+      "reason": "径向光晕：无文字、NoColorSpace + additive，跨多个 fx/glow 调用点"
+    }
+  ]
+}

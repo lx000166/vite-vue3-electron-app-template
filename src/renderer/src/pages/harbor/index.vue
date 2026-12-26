@@ -4,13 +4,19 @@
  *
  * 路由：/harbor
  * 布局：header（返回标题栏 + 全屏内容区）
- * 当前阶段：TresCanvas + HarborRuntime（全局光照与渲染管线）包裹
- * HarborBase / HarborLandscape / HarborBuildings / HarborProps / HarborBoats / HarborFx 等组件积木；
- * 各模型采用 Vue/Tres 声明式组合，共享材质由运行时统一管理。
+ *
+ * 页面生命周期：
+ * - 进入：先显示 HarborLoading 遮罩，等 PageFade 进入动画与 500ms 最低等待结束；
+ *   再由统一 loader 预加载 PNG，按阶段挂载 HarborRuntime + 六个场景积木；
+ *   runtime 首帧/预热完成并发出 ready 后淡出遮罩、启用交互
+ * - 离开：onBeforeRouteLeave 中先显示离场遮罩、取消加载，再卸载 TresCanvas/场景并释放资源，
+ *   等 Vue 卸载钩子与一帧绘制完成才放行路由
  */
 import { TresCanvas } from '@tresjs/core'
 import { OrbitControls } from '@tresjs/cientos'
 import { MathUtils, NoToneMapping, Vector3 } from 'three'
+import HarborLoading from './components/HarborLoading.vue'
+import { useHarborLoading } from './composables/useHarborLoading'
 import HarborRuntime from './scene/HarborRuntime.vue'
 import HarborBase from './scene/components/HarborBase.vue'
 import HarborBuildings from './scene/components/HarborBuildings.vue'
@@ -56,26 +62,65 @@ const cameraPosition = new Vector3(
   .add(cameraLookAt)
 /** 最大极角：与原版一致，不允许绕到底座下方 */
 const maxPolarAngle = Math.PI * 0.525
+/** OrbitControls 组件公开的实例结构（只需调用 update） */
+interface HarborControlHandle {
+  instance?: {
+    update: () => void
+  }
+}
+/** OrbitControls 组件引用：用于在加载阶段手动同步一次相机朝向 */
+const orbitControls = ref<HarborControlHandle | null>(null)
+
+// ── 页面加载 / 离开 / 资源生命周期编排 ─────────────
+const {
+  setPageRoot,
+  phase,
+  overlayVisible,
+  overlayMode,
+  progress,
+  stageLabel,
+  errorMessage,
+  sceneMounted,
+  currentStage,
+  allModulesMounted,
+  textures,
+  handleRuntimeReady,
+  handleOverlayAfterLeave,
+  retryLoading,
+  leaveFromError
+} = useHarborLoading()
+
+/**
+ * OrbitControls 构造时会先用默认 target(0,0,0) 执行 update，覆盖相机原本的 look-at；
+ * target 属性随后才写入，而 loading 阶段控件被禁用，Cientos 不会自动 update。
+ * 因此在场景完整、首帧渲染前（此时 target 已设置好）手动同步一次，避免揭示瞬间镜头跳动。
+ */
+watch(allModulesMounted, (complete) => {
+  if (complete) orbitControls.value?.instance?.update()
+})
 </script>
 
 <!--
   港景 — Vue/Tres 组件积木场景
 
   结构：
-  - .harbor-page   全屏容器（no-drag，保证画布可交互）
-  - TresCanvas     由 TresJS 创建 WebGLRenderer 与画布，不手动新建 renderer
-  - 透视相机        原版默认机位（fov 26、近 2、远 1600）
-  - HarborRuntime  全局光照与渲染管线，默认插槽承载世界组件
-    - HarborBase             地基：HarborTerrainModel + HarborWaterModel
-    - HarborLandscape        原版山坡台地、民家、植被、防波堤细节与原版灯塔
-    - HarborBuildings        仓库 / 候船室 / 自动贩卖机
-    - HarborProps            码头道具、招牌、灯柱、网具等
-    - HarborBoats            四艘船与缆绳/旗帜动画
-    - HarborFx               雨、海鸥、滴水、彩虹、雾气、天空穹顶与光柱
+  - .harbor-page   全屏容器（no-drag，保证画布可交互；进入时先只渲染 HarborLoading 遮罩）
+  - TresCanvas     加载完成后才挂载（v-if="sceneMounted"），由 TresJS 创建 WebGLRenderer 与画布
+  - 透视相机        原版默认机位（fov 26、近 2、远 1600）；ready 前禁用 OrbitControls
+  - HarborRuntime  全局光照与渲染管线，sceneComplete 前不渲染/不计画质；ready 事件驱动遮罩淡出
+    - HarborBase              阶段 1：地基（HarborTerrainModel + HarborWaterModel）
+    - HarborLandscape         阶段 2：原版山坡台地、民家、植被、防波堤与原版灯塔（借用统一 loader 的贴图）
+    - HarborBuildings         阶段 3：仓库 / 候船室
+    - HarborProps             阶段 4：码头道具、招牌、灯柱、网具等
+    - HarborBoats             阶段 5：四艘船与缆绳/旗帜动画
+    - HarborFx                阶段 6：雨、海鸥、滴水、彩虹、雾气、天空穹顶与光柱
+  - HarborLoading  进入/离开/失败遮罩（z-index 低于全局 TitleBar，返回与窗口控制仍可用）
 -->
 <template>
-  <div class="harbor-page no-drag">
+  <div :ref="setPageRoot" class="harbor-page no-drag">
+    <!-- ═══ 场景容器：完成进入等待 + 贴图预加载后才创建 ═══ -->
     <TresCanvas
+      v-if="sceneMounted"
       render-mode="always"
       preserve-drawing-buffer
       :antialias="false"
@@ -83,7 +128,7 @@ const maxPolarAngle = Math.PI * 0.525
       :tone-mapping="NoToneMapping"
       power-preference="high-performance"
     >
-      <!-- ═══ 相机与环绕控制 ═══ -->
+      <!-- ═══ 相机与环绕控制（ready 之前禁用交互） ═══ -->
       <TresPerspectiveCamera
         :position="cameraPosition"
         :look-at="cameraLookAt"
@@ -92,7 +137,9 @@ const maxPolarAngle = Math.PI * 0.525
         :far="1600"
       />
       <OrbitControls
+        ref="orbitControls"
         :target="cameraLookAt"
+        :enabled="phase === 'ready'"
         :enable-damping="true"
         :damping-factor="0.07"
         :min-distance="10"
@@ -101,26 +148,49 @@ const maxPolarAngle = Math.PI * 0.525
         :screen-space-panning="true"
       />
 
-      <!-- ═══ 全局运行时（光照/渲染管线）包裹场景积木 ═══ -->
-      <HarborRuntime>
-        <HarborBase />
-        <HarborLandscape />
-        <HarborBuildings />
-        <HarborProps />
-        <HarborBoats />
-        <HarborFx />
+      <!-- ═══ 全局运行时：挂完后按阶段挂载世界积木，全部完成才开始渲染 ═══ -->
+      <HarborRuntime :scene-complete="allModulesMounted" @ready="handleRuntimeReady">
+        <HarborBase v-if="currentStage >= 1" />
+        <HarborLandscape v-if="currentStage >= 2 && textures" :textures="textures" />
+        <HarborBuildings v-if="currentStage >= 3" />
+        <HarborProps v-if="currentStage >= 4" />
+        <HarborBoats v-if="currentStage >= 5" />
+        <HarborFx v-if="currentStage >= 6" />
       </HarborRuntime>
     </TresCanvas>
+
+    <!-- ═══ 进入 loading / 离开遮罩 / 加载失败重试（淡出后回到可交互场景） ═══ -->
+    <Transition name="harbor-loading" @after-leave="handleOverlayAfterLeave">
+      <HarborLoading
+        v-if="overlayVisible"
+        :mode="overlayMode"
+        :progress="progress"
+        :label="stageLabel"
+        :error-message="errorMessage"
+        @retry="retryLoading"
+        @back="leaveFromError"
+      />
+    </Transition>
   </div>
 </template>
 
 <style scoped>
-/* ── 页面容器：占满全屏，作为 TresCanvas 的尺寸参考 ── */
+/* ── 页面容器：占满全屏，作为 TresCanvas 与遮罩的尺寸参考 ── */
 .harbor-page {
   position: relative;
   width: 100vw;
   height: 100vh;
   overflow: hidden;
   background: #d4f1f0;
+}
+
+/* ── loading 遮罩揭示：首帧完成后淡出，淡出期间不拦截鼠标 ── */
+.harbor-loading-leave-active {
+  transition: opacity 0.28s ease;
+  pointer-events: none;
+}
+
+.harbor-loading-leave-to {
+  opacity: 0;
 }
 </style>

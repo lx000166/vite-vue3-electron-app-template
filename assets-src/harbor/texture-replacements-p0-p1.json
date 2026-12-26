@@ -1,0 +1,218 @@
+{
+  "description": "港景 P0/P1 纹理 PNG 化清单。源文件来自原版运行态 Canvas 纹理存档 D:/DSH_workspace_default/arenaofbias-harbor-scene/textures；目标路径相对 src/renderer/src/assets/harbor/textures/。",
+  "parameters": {
+    "colorSpace": "SRGBColorSpace",
+    "anisotropy": 8,
+    "flipY": true,
+    "wrap": "ClampToEdgeWrapping"
+  },
+  "textures": [
+    {
+      "tex": 45,
+      "priority": "P0",
+      "key": "boatsAtlas",
+      "asset": "boats-atlas.png",
+      "width": 1024,
+      "height": 1024,
+      "alpha": "premultiplied-source / alphaTest 0.5",
+      "usedBy": "boats/textures.ts"
+    },
+    {
+      "tex": 36,
+      "priority": "P0",
+      "key": "harborSign",
+      "asset": "harbor-sign.png",
+      "width": 1024,
+      "height": 512,
+      "alpha": "opaque",
+      "usedBy": "props/signsFlags.ts"
+    },
+    {
+      "tex": 15,
+      "priority": "P0",
+      "key": "auctionBoard",
+      "asset": "auction-price-board.png",
+      "width": 1024,
+      "height": 512,
+      "alpha": "opaque",
+      "usedBy": "buildings/warehouseInterior.ts"
+    },
+    {
+      "tex": 20,
+      "priority": "P0",
+      "key": "ferrySchedule",
+      "asset": "ferry-schedule.png",
+      "width": 640,
+      "height": 512,
+      "alpha": "opaque",
+      "usedBy": "buildings/waitingRoomInterior.ts"
+    },
+    {
+      "tex": 18,
+      "priority": "P0",
+      "key": "waitingRoomSign",
+      "asset": "waiting-room-sign.png",
+      "width": 1024,
+      "height": 180,
+      "alpha": "opaque",
+      "usedBy": "buildings/waitingRoom.ts"
+    },
+    {
+      "tex": 37,
+      "priority": "P0",
+      "key": "dangerSign",
+      "asset": "danger-sign.png",
+      "width": 512,
+      "height": 640,
+      "alpha": "opaque",
+      "usedBy": "props/signsFlags.ts"
+    },
+    {
+      "tex": 7,
+      "priority": "P1",
+      "key": "baseNameplate",
+      "asset": "base-nameplate.png",
+      "width": 1024,
+      "height": 64,
+      "alpha": "opaque",
+      "usedBy": "terrain/details.ts"
+    },
+    {
+      "tex": 12,
+      "priority": "P1",
+      "key": "warehouseSign",
+      "asset": "warehouse-sign.png",
+      "width": 1024,
+      "height": 140,
+      "alpha": "opaque",
+      "usedBy": "buildings/warehouse.ts"
+    },
+    {
+      "tex": 13,
+      "priority": "P1",
+      "key": "warehouseBanner",
+      "asset": "warehouse-banner.png",
+      "width": 128,
+      "height": 384,
+      "alpha": "opaque",
+      "usedBy": "buildings/warehouse.ts"
+    },
+    {
+      "tex": 16,
+      "priority": "P1",
+      "key": "tideTable",
+      "asset": "tide-table.png",
+      "width": 256,
+      "height": 320,
+      "alpha": "opaque",
+      "usedBy": "buildings/warehouseInterior.ts"
+    },
+    {
+      "tex": 17,
+      "priority": "P1",
+      "key": "safetySign",
+      "asset": "safety-sign.png",
+      "width": 384,
+      "height": 256,
+      "alpha": "opaque",
+      "usedBy": "buildings/warehouseInterior.ts"
+    },
+    {
+      "tex": 19,
+      "priority": "P1",
+      "key": "platformSign",
+      "asset": "platform-sign.png",
+      "width": 256,
+      "height": 128,
+      "alpha": "opaque",
+      "usedBy": "buildings/waitingRoom.ts"
+    },
+    {
+      "tex": 22,
+      "priority": "P1",
+      "key": "fireworksPoster",
+      "asset": "fireworks-poster.png",
+      "width": 256,
+      "height": 360,
+      "alpha": "opaque",
+      "usedBy": "buildings/waitingRoomInterior.ts"
+    },
+    {
+      "tex": 23,
+      "priority": "P1",
+      "key": "tsunamiPoster",
+      "asset": "tsunami-poster.png",
+      "width": 256,
+      "height": 360,
+      "alpha": "opaque",
+      "usedBy": "buildings/waitingRoomInterior.ts"
+    },
+    {
+      "tex": 27,
+      "priority": "P1",
+      "key": "buoyBandShiomi07",
+      "asset": "buoy-band-shiomi-07.png",
+      "width": 512,
+      "height": 80,
+      "alpha": "opaque",
+      "usedBy": "props/quayEquipment.ts"
+    },
+    {
+      "tex": 28,
+      "priority": "P1",
+      "key": "buoyBandThird3",
+      "asset": "buoy-band-third-3.png",
+      "width": 512,
+      "height": 80,
+      "alpha": "opaque",
+      "usedBy": "props/quayEquipment.ts"
+    },
+    {
+      "tex": 29,
+      "priority": "P1",
+      "key": "buoyBand12",
+      "asset": "buoy-band-12.png",
+      "width": 512,
+      "height": 80,
+      "alpha": "opaque",
+      "usedBy": "props/quayEquipment.ts"
+    },
+    {
+      "tex": 30,
+      "priority": "P1",
+      "key": "buoyBandShiomi5",
+      "asset": "buoy-band-shiomi-5.png",
+      "width": 512,
+      "height": 80,
+      "alpha": "opaque",
+      "usedBy": "props/quayEquipment.ts"
+    },
+    {
+      "tex": 32,
+      "priority": "P1",
+      "key": "vendingHeader",
+      "asset": "vending-header.png",
+      "width": 512,
+      "height": 128,
+      "alpha": "opaque",
+      "usedBy": "props/vendingMachine.ts"
+    },
+    {
+      "tex": 38,
+      "priority": "P1",
+      "key": "bigCatchFlag",
+      "asset": "big-catch-flag.png",
+      "width": 512,
+      "height": 340,
+      "alpha": "opaque",
+      "usedBy": "props/signsFlags.ts"
+    }
+  ],
+  "unchangedExisting": [
+    {
+      "tex": 8,
+      "key": "evacuationSign",
+      "asset": "evacuation-sign.png"
+    }
+  ]
+}
