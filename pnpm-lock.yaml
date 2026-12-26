@@ -90,6 +90,9 @@ importers:
       sass:
         specifier: ^1.109.0
         version: 1.109.0
+      sculta-3d:
+        specifier: 0.5.1
+        version: 0.5.1
       three:
         specifier: ^0.188.0
         version: 0.188.0
@@ -2814,6 +2817,11 @@ packages:
 
   scule@1.3.0:
     resolution: {integrity: sha512-6FtHJEvt+pVMIB9IBY+IcCJ6Z5f1iQnytgyfKMhDKgmzYG+TeH/wx1y3l27rshSbLiSanrR9ffZDrEsmjlQF2g==}
+
+  sculta-3d@0.5.1:
+    resolution: {integrity: sha512-ud03eDaYiVI3yuR0RHlCXDKaMzAHvAyg0gmbmPpnw/Nio4KRyXskFm5zpueK8ox/IC/yoA7J4IGtn43dh/p5Kw==}
+    engines: {node: '>=18.0.0'}
+    hasBin: true
 
   seemly@0.3.10:
     resolution: {integrity: sha512-2+SMxtG1PcsL0uyhkumlOU6Qo9TAQ/WyH7tthnPIOQB05/12jz9naq6GZ6iZ6ApVsO3rr2gsnTf3++OV63kE1Q==}
@@ -6131,6 +6139,8 @@ snapshots:
   sax@1.6.0: {}
 
   scule@1.3.0: {}
+
+  sculta-3d@0.5.1: {}
 
   seemly@0.3.10: {}
 

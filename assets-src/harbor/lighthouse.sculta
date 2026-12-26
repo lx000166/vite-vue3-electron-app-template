@@ -1,0 +1,97 @@
+# 港景灯塔 — Sculta-Pipe 源（Sculta 0.5.1；Z 向上，单位米）
+#
+# 基座中心在原点，总高 6.2m；GLB 导出后自动转 Y-up，底座落在 y=0。
+# 在仓库根目录生成（需要 devDependency sculta-3d@0.5.1）：
+#   pnpm run sculta:harbor-lighthouse
+# 产物：
+#   src/renderer/src/assets/harbor/models/lighthouse.glb
+#   assets-src/harbor/lighthouse-preview.png
+#
+# 材质名以 harbor_ 开头，运行时由 harbor/scene/world/lighthouse.ts
+# 按名称映射到共享 toon 材质（见该文件 MATERIAL_PALETTE）：
+#   harbor_concrete / harbor_white / harbor_red / harbor_navy /
+#   harbor_iron / harbor_glass / harbor_brass
+#
+# 结构（共 21 个具名部件）：混凝土基座、深蓝底环、红白分段塔身、
+# 观景平台与双层环栏 + 12 根立柱、灯室玻璃与 8 根铁框、红色穹顶、黄铜顶饰、
+# 拱门与黄铜门把、四扇塔窗。
+
+# ── 配色（与港景 palette 对应） ──
+plinth = revolve([(0, 0), (1.08, 0), (1.08, 0.22), (1.02, 0.30), (1.02, 0.36), (0, 0.36)], segs=48)
+  | mat("harbor_concrete", color=(0.812, 0.831, 0.816), roughness=0.9)
+
+collar = revolve([(0, 0.36), (0.97, 0.36), (0.95, 0.50), (0, 0.50)], segs=48)
+  | mat("harbor_navy", color=(0.173, 0.290, 0.388), roughness=0.55)
+
+# ── 红白塔身（等径分段圆台叠合） ──
+white_lower = revolve([(0, 0.50), (0.92, 0.50), (0.82, 1.90), (0, 1.90)], segs=48)
+  | mat("harbor_white", color=(0.965, 0.969, 0.949), roughness=0.8)
+
+red_band_1 = revolve([(0, 1.90), (0.82, 1.90), (0.775, 2.62), (0, 2.62)], segs=48)
+  | mat("harbor_red", color=(0.851, 0.286, 0.247), roughness=0.75)
+
+white_mid = revolve([(0, 2.62), (0.775, 2.62), (0.72, 3.50), (0, 3.50)], segs=48)
+  | mat("harbor_white", color=(0.965, 0.969, 0.949), roughness=0.8)
+
+red_band_2 = revolve([(0, 3.50), (0.72, 3.50), (0.685, 4.02), (0, 4.02)], segs=48)
+  | mat("harbor_red", color=(0.851, 0.286, 0.247), roughness=0.75)
+
+white_upper = revolve([(0, 4.02), (0.685, 4.02), (0.63, 4.72), (0, 4.72)], segs=48)
+  | mat("harbor_white", color=(0.965, 0.969, 0.949), roughness=0.8)
+
+# ── 平台与栏杆 ──
+gallery = revolve([(0, 4.72), (0.70, 4.72), (0.96, 4.80), (0.96, 4.92), (0.84, 4.97), (0, 4.97)], segs=48)
+  | mat("harbor_navy", color=(0.173, 0.290, 0.388), roughness=0.55)
+
+railing_top = torus(0.885, 0.032, segs=48, rings=10) | move(0, 0, 5.16)
+  | mat("harbor_iron", color=(0.227, 0.275, 0.314), metallic=0.5, roughness=0.45)
+
+railing_mid = torus(0.885, 0.018, segs=48, rings=8) | move(0, 0, 5.06)
+  | mat("harbor_iron", color=(0.227, 0.275, 0.314), metallic=0.5, roughness=0.45)
+
+rail_posts = union([cyl(0.024, 0.25, segs=8) | move(0.885 * cos(i * 30), 0.885 * sin(i * 30), 5.055) for i in range(12)])
+  | mat("harbor_iron", color=(0.227, 0.275, 0.314), metallic=0.5, roughness=0.45)
+
+# ── 灯室 ──
+lantern_base = revolve([(0, 4.97), (0.64, 4.97), (0.64, 5.04), (0, 5.04)], segs=32)
+  | mat("harbor_navy", color=(0.173, 0.290, 0.388), roughness=0.55)
+
+lantern_glass = revolve([(0, 5.04), (0.50, 5.04), (0.50, 5.64), (0, 5.64)], segs=32)
+  | mat("harbor_glass", color=(1.0, 0.851, 0.541), roughness=0.2, emissive=(1.0, 0.72, 0.3), emissive_strength=1.0)
+
+lantern_bars = union([cyl(0.026, 0.60, segs=8) | move(0.508 * cos(i * 45), 0.508 * sin(i * 45), 5.34) for i in range(8)])
+  | mat("harbor_iron", color=(0.227, 0.275, 0.314), metallic=0.5, roughness=0.45)
+
+lantern_mid_rail = torus(0.512, 0.02, segs=40, rings=8) | move(0, 0, 5.34)
+  | mat("harbor_iron", color=(0.227, 0.275, 0.314), metallic=0.5, roughness=0.45)
+
+lantern_cap_ring = revolve([(0, 5.64), (0.66, 5.64), (0.66, 5.70), (0, 5.70)], segs=32)
+  | mat("harbor_navy", color=(0.173, 0.290, 0.388), roughness=0.55)
+
+# ── 红顶与黄铜顶饰（总高到 6.2） ──
+roof = revolve([(0, 5.70), (0.70, 5.70), (0.66, 5.76), (0.34, 6.02), (0.12, 6.10), (0, 6.13)], segs=40)
+  | mat("harbor_red", color=(0.851, 0.286, 0.247), roughness=0.7)
+
+finial = sphere(0.08, segs=16, rings=12) | move(0, 0, 6.12)
+  | mat("harbor_brass", color=(0.851, 0.663, 0.306), metallic=0.7, roughness=0.3)
+
+# ── 门（面向 -Y，GLB 后对应场景 +Z 正面） ──
+_door_panel = box(0.36, 0.05, 0.72) | move(0, -0.875, 1.15)
+_door_arch = cyl(0.18, 0.05, segs=20) | rot(90, 0, 0) | move(0, -0.875, 1.51)
+door = (_door_panel | add(_door_arch))
+  | mat("harbor_navy", color=(0.173, 0.290, 0.388), roughness=0.5)
+
+door_handle = sphere(0.035, segs=12, rings=8) | move(0.10, -0.912, 1.16)
+  | mat("harbor_brass", color=(0.851, 0.663, 0.306), metallic=0.7, roughness=0.3)
+
+# ── 塔身小窗（沿白色段分布） ──
+_win_a = box(0.20, 0.05, 0.34) | move(0, -0.748, 3.06) | rot(0, 0, 38)
+_win_b = box(0.20, 0.05, 0.34) | move(0, -0.748, 3.06) | rot(0, 0, -52)
+_win_c = box(0.20, 0.05, 0.34) | move(0, -0.748, 3.06) | rot(0, 0, 96)
+_win_d = box(0.18, 0.05, 0.30) | move(0, -0.652, 4.34) | rot(0, 0, 12)
+windows = union([_win_a, _win_b, _win_c, _win_d])
+  | mat("harbor_navy", color=(0.173, 0.290, 0.388), roughness=0.5)
+
+# ── 校验：底座与总高 ──
+assert grounded(plinth, z=0)
+assert abs(size_z(finial) - 0.16) < 0.001
