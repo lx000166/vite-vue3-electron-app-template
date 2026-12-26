@@ -27,8 +27,8 @@ function doLogout(): void {
   authStore.logout()
   router.replace('/login')
 }
-const loadingStart = () => useLoading().start()
-const loadingEnd = () => useLoading().done()
+const loadingStart = (): void => useLoading().start()
+const loadingEnd = (): void => useLoading().done()
 </script>
 
 <template>

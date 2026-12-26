@@ -14,6 +14,15 @@
 <script setup lang="ts">
 import type { Fn } from '@vueuse/core'
 
+/** 带厂商前缀的 Canvas 2D 上下文（用于计算 backingStore 像素比） */
+type VendorCanvasContext = CanvasRenderingContext2D & {
+  webkitBackingStorePixelRatio?: number
+  mozBackingStorePixelRatio?: number
+  msBackingStorePixelRatio?: number
+  oBackingStorePixelRatio?: number
+  backingStorePixelRatio?: number
+}
+
 const props = withDefaults(
   defineProps<{
     color?: string
@@ -43,12 +52,18 @@ const { random } = Math
 const startFn = ref<Fn>(() => {})
 const stopped = ref(false)
 
-function initCanvas(canvas: HTMLCanvasElement, width = 400, height = 400, _dpi?: number) {
+function initCanvas(canvas: HTMLCanvasElement, width = 400, height = 400, _dpi?: number): { ctx: CanvasRenderingContext2D; dpi: number } {
   const ctx = canvas.getContext('2d')!
 
   const dpr = window.devicePixelRatio || 1
-  // @ts-expect-error vendor
-  const bsr = ctx.webkitBackingStorePixelRatio || (ctx as any).mozBackingStorePixelRatio || (ctx as any).msBackingStorePixelRatio || (ctx as any).oBackingStorePixelRatio || (ctx as any).backingStorePixelRatio || 1
+  const vendorCtx = ctx as VendorCanvasContext
+  const bsr =
+    vendorCtx.webkitBackingStorePixelRatio ||
+    vendorCtx.mozBackingStorePixelRatio ||
+    vendorCtx.msBackingStorePixelRatio ||
+    vendorCtx.oBackingStorePixelRatio ||
+    vendorCtx.backingStorePixelRatio ||
+    1
 
   const dpi = _dpi || dpr / bsr
 
@@ -61,13 +76,13 @@ function initCanvas(canvas: HTMLCanvasElement, width = 400, height = 400, _dpi?:
   return { ctx, dpi }
 }
 
-function polar2cart(x = 0, y = 0, r = 0, theta = 0) {
+function polar2cart(x = 0, y = 0, r = 0, theta = 0): [number, number] {
   const dx = r * Math.cos(theta)
   const dy = r * Math.sin(theta)
   return [x + dx, y + dy]
 }
 
-function start() {
+function start(): void {
   startFn.value()
 }
 
@@ -80,7 +95,7 @@ onMounted(async () => {
   let steps: Fn[] = []
   let prevSteps: Fn[] = []
 
-  const step = (x: number, y: number, rad: number, counter: { value: number } = { value: 0 }) => {
+  const step = (x: number, y: number, rad: number, counter: { value: number } = { value: 0 }): void => {
     const length = random() * props.len
     counter.value += 1
 
@@ -111,7 +126,7 @@ onMounted(async () => {
 
   let controls: ReturnType<typeof useRafFn>
 
-  const frame = () => {
+  const frame = (): void => {
     if (performance.now() - lastTime < interval) return
 
     prevSteps = steps
@@ -131,7 +146,7 @@ onMounted(async () => {
 
   controls = useRafFn(frame, { immediate: false })
 
-  const randomMiddle = () => random() * 0.6 + 0.2
+  const randomMiddle = (): number => random() * 0.6 + 0.2
 
   startFn.value = () => {
     controls.pause()

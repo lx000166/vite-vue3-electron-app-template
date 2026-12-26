@@ -34,9 +34,10 @@ const RAW_BASE = 'https://raw.githubusercontent.com/mrdoob/three.js/r185/example
 /**
  * 下载单个文件，主源失败自动回退备用源
  *
- * @param url 下载地址
- * @returns 响应对象或 null
+ * @param {string} url 下载地址
+ * @returns {Promise<Response | null>} 响应对象或 null
  */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- .mjs 脚本无法标注返回类型
 async function fetchWithFallback(url) {
   for (const base of [CDN_BASE, RAW_BASE]) {
     try {
@@ -50,7 +51,11 @@ async function fetchWithFallback(url) {
   return null
 }
 
-/** 主流程：创建目录并逐个下载 */
+/**
+ * 主流程：创建目录并逐个下载
+ * @returns {Promise<void>}
+ */
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- .mjs 脚本无法标注返回类型
 async function main() {
   await mkdir(OUT_DIR, { recursive: true })
   console.log(`输出目录：${OUT_DIR}\n`)
