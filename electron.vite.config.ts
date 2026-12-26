@@ -52,7 +52,8 @@ export default defineConfig({
         routesFolder: 'src/renderer/src/pages',
         dts: 'src/renderer/src/types/typed-router.d.ts',
         importMode: 'sync',
-        exclude: ['**/components/**', '**/assets/**', '**/composables/**']
+        // scene/** 为场景运行时与构建器（非页面），不参与文件路由扫描
+        exclude: ['**/components/**', '**/assets/**', '**/composables/**', '**/scene/**']
       }),
 
       // UnoCSS 原子 CSS
