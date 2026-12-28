@@ -327,14 +327,16 @@ export function buildShoreDetails(
     )
   }
 
-  // ── 藤壶/牡蛎壳：230 个七边小锥台 ────────────────
-  const barnacleGeometry = ownership.ownGeometry(new CylinderGeometry(0.4, 1, 1, 7))
+  // ── 藤壶/牡蛎壳：230 个候选五边小锥台（原版七边），按 index % 3 === 2 抽稀保留 154 个 ──
+  const barnacleGeometry = ownership.ownGeometry(new CylinderGeometry(0.4, 1, 1, 5))
   for (let index = 0; index < 230; index++) {
     const onFront = index < 170
     const x = rng.range(breakwater.x0 + 0.2, breakwater.x1 - 0.1)
     const y = rng.range(-1.4, 0.34) + Math.sin(x * 2.1) * 0.05
     const size = rng.range(0.03, 0.07)
     const color = rng.pick([palette.barnacle, palette.barnacle, palette.oyster])
+    // 先抽完 x / y / size / color 再跳过，保持后面海藻与远堤的随机序列不变
+    if (index % 3 === 2) continue
     const shell = kit.mesh(
       root,
       barnacleGeometry,

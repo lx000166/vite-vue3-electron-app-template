@@ -6,8 +6,8 @@
  * - 薄荷绿保温瓶与橙色水杯
  * - 两张散落在地上的《潮騒の放課後》乐谱（借用预加载的 PNG 贴图）
  * - 透明圆顶沙滩伞：64 段花瓣形伞布（玻璃雨痕着色器）、双圈滚边、8 根伞骨与伞柄、
- *   230 颗实例化水珠（InstancedMesh + unlit 半透明材质）、5 只呼吸闪烁的萤火光晕、
- *   3 个沿伞沿滴落的水滴点
+ *   150 颗实例化水珠（沿伞沿 40 颗 + 伞面内侧 110 颗，InstancedMesh + unlit 半透明材质）、
+ *   5 只呼吸闪烁的萤火光晕、3 个沿伞沿滴落的水滴点
  */
 import type { Group, Material, MeshToonMaterial, Sprite, Texture, Vector3 } from 'three'
 import type { HarborBuildContext } from '../core/buildContext'
@@ -506,10 +506,14 @@ export function buildInstrumentCases(
     )
     geo.sphere(hub, 0.055, brass, 0.02, -shaftLen + 0.11, 0.19, 10)
 
-    // ── 230 颗雨珠：沿伞沿 56 颗饱满水珠，伞面内侧 174 颗随机扁水珠 ──
-    const dropletGeometry = registry.own(new three.SphereGeometry(1, 8, 6))
+    // ── 150 颗雨珠（6×4 段球体，约 36 tri/颗）：沿伞沿 40 颗饱满水珠，伞面内侧 110 颗随机扁水珠 ──
+    const dropletGeometry = registry.own(new three.SphereGeometry(1, 6, 4))
     const dropletMaterial = mats.unlit('#f6feff', { opacity: 0.92, depthWrite: false })
-    const dropletCount = 230
+    /** 沿伞沿均匀分布的雨珠数（原版 56 颗） */
+    const rimDropletCount = 40
+    /** 伞面内侧随机分布的雨珠数（原版 174 颗） */
+    const innerDropletCount = 110
+    const dropletCount = rimDropletCount + innerDropletCount
     const droplets = new three.InstancedMesh(dropletGeometry, dropletMaterial, dropletCount)
     const matrix = new three.Matrix4()
     const quaternion = new three.Quaternion()
@@ -518,8 +522,10 @@ export function buildInstrumentCases(
     const dropletPos = new three.Vector3()
     const forwardZ = new three.Vector3(0, 0, 1)
     for (let i = 0; i < dropletCount; i++) {
-      const onRim = i < 56
-      const theta = onRim ? (i / 56) * Math.PI * 2 + rng.range(-0.03, 0.03) : rng() * Math.PI * 2
+      const onRim = i < rimDropletCount
+      const theta = onRim
+        ? (i / rimDropletCount) * Math.PI * 2 + rng.range(-0.03, 0.03)
+        : rng() * Math.PI * 2
       const rho = onRim ? 1 : Math.sqrt(rng.range(0.03, 0.98))
       surfacePoint(rho, theta, dropletPos)
       // 旋转抛物面法线近似：(2ρ·x/T², 1, 2ρ·z/T²)

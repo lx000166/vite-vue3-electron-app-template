@@ -240,6 +240,8 @@ export interface BoatHullColors {
  *
  * 由外到内依次为：船底防污漆 → 水线蚀痕 → 船底漆带 → 舷侧 → 腰线 → 舷侧上缘，
  * 再铺甲板、两侧舷墙内壁与压顶、艉封板内壁与顶面，最后加两道护舷木、横撑木与首柱。
+ * 船底防污漆色带完全位于水线以下，仅保留 3 段高度细分（原 5 段）以减面；
+ * 其沿船长分段与上缘采样不变，与水线色带衔接无缝，水线附近可见轮廓不受影响。
  */
 export function addBoatHull(
   ctx: HarborBuildContext,
@@ -251,7 +253,9 @@ export function addBoatHull(
   const { paint, geo } = ctx
   const strips = 44
   const bands: HullBand[] = [
-    [(u) => hull.yk(u), () => -0.03, colors.bottom, 0.35, 5],
+    // 船底防污漆整条位于 y=-0.03 以下：水面半透明且船体会随浪起伏/俯仰，
+    // 整块省略会在船体抬升时露出破口，故保留表面、仅把高度分段 5 → 3 减面。
+    [(u) => hull.yk(u), () => -0.03, colors.bottom, 0.35, 3],
     [() => -0.03, () => 0.055, colors.grime || '#6e7f63', 0.2, 1],
     [() => 0.055, () => 0.17, colors.boot, 0.4, 1],
     [() => 0.17, (u) => hull.yd(u) - 0.27, colors.side, 0.45, 3],

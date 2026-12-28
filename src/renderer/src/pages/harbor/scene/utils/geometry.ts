@@ -139,7 +139,12 @@ export interface HarborGeometryKit {
     material: Material,
     radialSegments?: number
   ): Mesh
-  /** 沿点列添加圆管（每次新建几何，由 kit 释放） */
+  /**
+   * 沿点列添加圆管（每次新建几何，由 kit 释放）
+   *
+   * 沿曲线分段数保持传入值；径向分段数在内部减半，细管/绳缆保底 3 段，
+   * 半径 ≥ 0.05 的粗管（栏杆、树干等）保底 4 段以免出现明显棱角，管面三角形约减半。
+   */
   tube(
     parent: Object3D,
     points: HarborVectorInput[],
@@ -377,7 +382,13 @@ export function createHarborGeometryKit(): HarborGeometryKit {
     return object
   }
 
-  /** 沿点列添加圆管 */
+  /**
+   * 沿点列添加圆管
+   *
+   * 减面策略：tubularSegments（沿曲线分段）保持不变，径向分段取 `radialSegments` 的一半
+   * （四舍五入）：细管/绳缆保底 3 段，避免退化为无体积的三角面；半径 ≥ 0.05 的粗管
+   * 保底 4 段，避免栏杆/树干等近景轮廓出现明显棱角。整体管面三角形约减半。
+   */
   function tube(
     parent: Object3D,
     points: HarborVectorInput[],
@@ -389,7 +400,9 @@ export function createHarborGeometryKit(): HarborGeometryKit {
   ): Mesh {
     const curve = new CatmullRomCurve3(points.map(toVector3), closed)
     const segments = tubularSegments || Math.max(8, points.length * 6)
-    const geometry = new TubeGeometry(curve, segments, radius, radialSegments, closed)
+    const minRadial = radius >= 0.05 ? 4 : 3
+    const radial = Math.max(minRadial, Math.round(radialSegments * 0.5))
+    const geometry = new TubeGeometry(curve, segments, radius, radial, closed)
     owned.add(geometry)
     return mesh(parent, geometry, material)
   }

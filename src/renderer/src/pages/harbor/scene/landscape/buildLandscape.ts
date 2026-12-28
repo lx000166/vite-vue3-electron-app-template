@@ -67,6 +67,16 @@ interface LandscapeExtras {
  */
 const landscapeExtras = new WeakMap<Group, LandscapeExtras>()
 
+// ── 5.1 减微小几何：植被风摆叶片/草叶减量参数（数值均为实际写入量） ──
+/** 每丛草叶实际写入片数（原版 6 片，减量后保留 5 片） */
+const GRASS_CLUMP_BLADES = 5
+/** 每簇墙顶草实际写入片数（原版 7 片，减量后保留 5 片） */
+const RIDGE_TUFT_BLADES = 5
+/** 树冠风摆小叶写入比例（原版按 count 全写，现按约 65% 写入） */
+const FOLIAGE_LICK_RATIO = 0.65
+/** 树冠风摆小叶写入数量下限，避免小树冠收缩后过稀 */
+const MIN_FOLIAGE_LICKS = 4
+
 /**
  * 释放一次山坡/岸线构建所创建的专用几何与非共享材质
  *
@@ -145,6 +155,31 @@ export function buildHarborLandscape(
     /** 各层台地顶部的草皮色（由山脚到山顶） */
     const terraceTurfColors = ['#8fbd74', '#97c479', '#89b872', '#9cc87c']
 
+    /**
+     * 植被数量减量判定：每 4 株只写入前 3 株（约减 25%）
+     *
+     * 仅决定是否写入网格，不改变随机数抽取顺序与拒绝采样的占位记录，
+     * 因此后续植被布局与随机流保持原版一致。
+     *
+     * @param ordinal 已成功采样的株序号（从 0 起）
+     * @returns 是否写入该株
+     */
+    function emitPlant(ordinal: number): boolean {
+      return ordinal % 4 !== 3
+    }
+
+    /**
+     * 贴地苔藓/细草减量判定：每 10 片只写入前 7 片（约减 30%）
+     *
+     * 仅决定是否写入三角形，随机数仍按原版逐片抽取。
+     *
+     * @param blade 叶片序号（从 0 起）
+     * @returns 是否写入该片
+     */
+    function emitMoss(blade: number): boolean {
+      return blade % 10 < 7
+    }
+
     // ── 四层台地：深色崖壁 + 草皮顶层（原版 14–87 行） ──
     /**
      * 把台地多边形挤出为水平地层（原版 f）
@@ -167,8 +202,14 @@ export function buildHarborLandscape(
       kit.mesh(root, geometry, material, 0, fromY, 0)
     }
 
+    /** 墙顶草簇序号（用于每 4 簇减 1 簇的确定性减量） */
+    let ridgeTuftOrdinal = 0
+
     /**
      * 在墙顶长出一簇风摆草叶（原版 m）
+     *
+     * 减量：每簇由原版 7 片减为 5 片，且每 4 簇只写入 3 簇；仍按原版 7 片逐片抽取随机数，
+     * 被减掉的草簇也完整消耗随机数，因此后续墙体与植被布局不变。
      *
      * @param x 草簇中心 x
      * @param baseY 墙顶高度
@@ -178,9 +219,11 @@ export function buildHarborLandscape(
      */
     function addRidgeTuft(x: number, baseY: number, z: number, leanX: number, leanZ: number): void {
       const color = rng.pick(['#6fa760', '#82b768', '#5c9660'])
+      const visible = emitPlant(ridgeTuftOrdinal++)
       for (let blade = 0; blade < 7; blade++) {
         const offset = rng.range(-0.18, 0.18)
         const length = rng.range(0.18, 0.5)
+        if (!visible || blade >= RIDGE_TUFT_BLADES) continue
         const bx = x + offset * Math.abs(leanZ)
         const bz = z + offset * Math.abs(leanX)
         swayTriangles.tri(
@@ -198,19 +241,24 @@ export function buildHarborLandscape(
     }
 
     /**
-     * 以圆形放射方式添加一丛六片草叶（原版 p）
+     * 以圆形放射方式添加一丛草叶（原版 p）
+     *
+     * 减量：每丛由原版 6 片减为 5 片；仍按原版 6 片逐片抽取随机数，
+     * 仅跳过末 1 片写入，避免影响后续植被随机布局。
      *
      * @param x 草丛中心 x
      * @param baseY 根部高度
      * @param z 草丛中心 z
      * @param scale 丛大小缩放（原版 F，默认 1）
+     * @param visible 是否写入网格（默认 true；false 时仍完整抽取随机数，供数量减量使用）
      */
-    function addGrassClump(x: number, baseY: number, z: number, scale = 1): void {
+    function addGrassClump(x: number, baseY: number, z: number, scale = 1, visible = true): void {
       const color = rng.pick(['#79b264', '#93c56e', '#649f62', '#a7cc74'])
       for (let blade = 0; blade < 6; blade++) {
         const angle = rng.range(0, Math.PI * 2)
         const radius = rng.range(0, 0.14) * scale
         const length = rng.range(0.16, 0.38) * scale
+        if (!visible || blade >= GRASS_CLUMP_BLADES) continue
         const bx = x + Math.cos(angle) * radius
         const bz = z + Math.sin(angle) * radius
         const sideX = Math.sin(angle) * 0.04 * scale
@@ -1074,6 +1122,7 @@ export function buildHarborLandscape(
      * @param scaleZ z 向缩放（原版 W）
      * @param color 叶色
      * @param dense 是否取高密度叶团几何（默认 true）
+     * @param visible 是否写入网格（默认 true；false 时仍抽取叶团选择与朝向随机数）
      */
     function addLeafCluster(
       x: number,
@@ -1083,29 +1132,30 @@ export function buildHarborLandscape(
       scaleY: number,
       scaleZ: number,
       color: string,
-      dense = true
+      dense = true,
+      visible = true
     ): void {
-      const leaf = kit.mesh(
-        root,
-        rng.pick(dense ? denseLeafGeometries : lowLeafGeometries),
-        tint(color, 0.12, 0.02),
-        x,
-        y,
-        z
-      )
+      // 先按原版顺序消耗随机数（叶团选择、朝向），再决定是否写入网格
+      const geometry = rng.pick(dense ? denseLeafGeometries : lowLeafGeometries)
+      const yaw = rng.range(0, 6.28)
+      if (!visible) return
+      const leaf = kit.mesh(root, geometry, tint(color, 0.12, 0.02), x, y, z)
       leaf.scale.set(scaleX, scaleY, scaleZ)
-      leaf.rotation.y = rng.range(0, 6.28)
+      leaf.rotation.y = yaw
     }
 
     /**
      * 在球形树冠表面撒一圈风摆小叶片（原版 R）
+     *
+     * 减量：实际写入数量为 `count` 的约 65%（四舍五入、下限 4 片）；仍按原版 `count` 次
+     * 完整抽取随机数，仅跳过多余叶片的三角形写入，因此后续植被布局不变。
      *
      * @param x 球心 x
      * @param y 球心 y
      * @param z 球心 z
      * @param radius 球半径
      * @param color 叶片颜色
-     * @param count 三角形数量
+     * @param count 原版三角形数量（仅作为抽取次数，实际写入量按比例收缩）
      */
     function addFoliageLicks(
       x: number,
@@ -1115,6 +1165,10 @@ export function buildHarborLandscape(
       color: string,
       count: number
     ): void {
+      const visibleCount = Math.min(
+        count,
+        Math.max(MIN_FOLIAGE_LICKS, Math.round(count * FOLIAGE_LICK_RATIO))
+      )
       for (let index = 0; index < count; index++) {
         const ny = rng.range(-0.35, 1)
         const angle = rng.range(0, 6.28)
@@ -1126,6 +1180,7 @@ export function buildHarborLandscape(
         const leafY = y + ny * distance * 0.82
         const leafZ = z + nz * distance
         const halfSize = rng.range(0.13, 0.23)
+        if (index >= visibleCount) continue
         swayTriangles.tri(
           color,
           { amp: 0.055, speed: 1.9, emissive: 0.04 },
@@ -1313,8 +1368,9 @@ export function buildHarborLandscape(
      * @param y 根部 y
      * @param z 灌木中心 z
      * @param scale 整丛缩放
+     * @param visible 是否写入网格（默认 true；false 时仍抽取色板与叶团随机数）
      */
-    function addShrub(x: number, y: number, z: number, scale: number): void {
+    function addShrub(x: number, y: number, z: number, scale: number, visible = true): void {
       const palette = rng.pick(foliagePalette)
       addLeafCluster(
         x,
@@ -1324,7 +1380,8 @@ export function buildHarborLandscape(
         0.32 * scale,
         0.42 * scale,
         palette[0],
-        false
+        false,
+        visible
       )
       addLeafCluster(
         x + 0.28 * scale,
@@ -1334,7 +1391,8 @@ export function buildHarborLandscape(
         0.24 * scale,
         0.3 * scale,
         palette[1],
-        false
+        false,
+        visible
       )
       addLeafCluster(
         x - 0.06 * scale,
@@ -1344,7 +1402,8 @@ export function buildHarborLandscape(
         0.18 * scale,
         0.26 * scale,
         palette[2],
-        false
+        false,
+        visible
       )
     }
 
@@ -1355,9 +1414,20 @@ export function buildHarborLandscape(
      * @param y 根部 y
      * @param z 花丛中心 z
      * @param scale 整丛缩放
+     * @param visible 是否写入网格（默认 true；false 时仍完整抽取全部随机数以保持后续布局）
      */
-    function addFlowerClump(x: number, y: number, z: number, scale: number): void {
-      addLeafCluster(x, y + 0.2 * scale, z, 0.4 * scale, 0.3 * scale, 0.4 * scale, '#3f7a58', false)
+    function addFlowerClump(x: number, y: number, z: number, scale: number, visible = true): void {
+      addLeafCluster(
+        x,
+        y + 0.2 * scale,
+        z,
+        0.4 * scale,
+        0.3 * scale,
+        0.4 * scale,
+        '#3f7a58',
+        false,
+        visible
+      )
       for (let flower = 0; flower < 5; flower++) {
         const angle = flower * 1.35 + rng()
         const offset = flower ? 0.28 * scale : 0
@@ -1368,6 +1438,7 @@ export function buildHarborLandscape(
         for (let petal = 0; petal < 9; petal++) {
           const latitude = rng.range(0.1, 1)
           const theta = rng.range(0, 6.28)
+          if (!visible) continue
           const ring = Math.sqrt(1 - latitude * latitude)
           const petalMesh = kit.mesh(
             root,
@@ -1588,19 +1659,26 @@ export function buildHarborLandscape(
       )
     }
     for (let levelIndex = 1; levelIndex <= 4; levelIndex++) {
-      scatterPlants(16, levelIndex, 0.3, 0.3, 0.75, (x, y, z) =>
-        addShrub(x, y, z, rng.range(0.7, 1.15))
-      )
-      scatterPlants(5, levelIndex, 0.3, 0.3, 0.6, (x, y, z) =>
-        addFlowerClump(x, y, z, rng.range(0.8, 1.1))
-      )
+      // 目标株数仍按原版（16/5/70）采样并占位，仅按序号均匀跳过约 25% 写入，
+      // 缩放与植物内部随机数照常抽取，因此后续植被布局与随机流不变
+      scatterPlants(16, levelIndex, 0.3, 0.3, 0.75, (x, y, z, ordinal) => {
+        const scale = rng.range(0.7, 1.15)
+        addShrub(x, y, z, scale, emitPlant(ordinal))
+      })
+      scatterPlants(5, levelIndex, 0.3, 0.3, 0.6, (x, y, z, ordinal) => {
+        const scale = rng.range(0.8, 1.1)
+        addFlowerClump(x, y, z, scale, emitPlant(ordinal))
+      })
       scatterPlants(
         70,
         levelIndex,
         0.08,
         0.1,
         0.28,
-        (x, y, z) => addGrassClump(x, y, z, rng.range(0.7, 1.2)),
+        (x, y, z, ordinal) => {
+          const scale = rng.range(0.7, 1.2)
+          addGrassClump(x, y, z, scale, emitPlant(ordinal))
+        },
         2500
       )
     }
@@ -1617,12 +1695,16 @@ export function buildHarborLandscape(
     }
     // 山脚 70 丛草：前 40 丛沿 z≈-14 横向排布，后 30 丛沿 x≈-15 纵向排布；
     // x≈-20.9 的招牌通道前后留空（命中留空时连缩放随机数也不抽，保持原版短路）。
+    // 减量：仍按原版 70 次抽取与留空判断，实际写入时每 4 丛跳过 1 丛（约减 25%）；
+    // 缩放随机数在跳过时也照常抽取，保持后续贴地苔藓的随机流不变。
+    let footGrassOrdinal = 0
     for (let index = 0; index < 70; index++) {
       const alongFront = index < 40
       const x = alongFront ? rng.range(-29.5, -16) : rng.range(-15.1, -14.6)
       const z = alongFront ? rng.range(-14, -13.75) : rng.range(-29.6, -15.5)
       if (Math.abs(x + 20.9) < 0.9) continue
-      addGrassClump(x, HARBOR_LANDSCAPE_LEVELS[0], z, rng.range(0.6, 1.05))
+      const scale = rng.range(0.6, 1.05)
+      addGrassClump(x, HARBOR_LANDSCAPE_LEVELS[0], z, scale, emitPlant(footGrassOrdinal++))
       if (index % 5 === 0) {
         const greyTuft = kit.mesh(
           root,
@@ -1638,7 +1720,10 @@ export function buildHarborLandscape(
 
     // ── 山坡外缘贴地苔藓/细草（原版 tt 与 1062–1076 行） ──
     /**
-     * 沿山坡外缘铺 60 片风摆细草/苔藓（原版 tt）
+     * 沿山坡外缘铺风摆细草/苔藓（原版 tt，原版每段 60 片）
+     *
+     * 减量：每 10 片只写入前 7 片（每段 42 片，约减 30%）；随机数仍按原版 60 片逐片抽取，
+     * 仅跳过多余叶片写入，后续布局不受影响。
      *
      * @param startX 边缘起点 x
      * @param baseY 根部高度
@@ -1665,8 +1750,10 @@ export function buildHarborLandscape(
         const bz = startZ + lateral * Math.abs(leanX) + leanZ * rng.range(0.14, 0.2)
         const by = baseY - width * lengthBias + rng.range(-0.1, 0.1)
         const halfWidth = rng.range(0.09, 0.17)
+        const color = rng.pick(palette)
+        if (!emitMoss(blade)) continue
         swayTriangles.tri(
-          rng.pick(palette),
+          color,
           { amp: 0.025, speed: 1.7 },
           [
             bx - halfWidth * Math.abs(leanZ),

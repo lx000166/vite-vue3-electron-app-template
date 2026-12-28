@@ -215,30 +215,45 @@ export function buildUnderwater(
    *
    * 每实例先重置代理变换，再调用 place 设置位置/旋转/缩放；
    * 颜色从 colors 中消耗一次随机选取，setColorAt 遍历顺序与 place 一致。
+   * 可选 retain 谓词用于确定性抽稀：count 仍按原始候选数完整执行 place 与取色
+   * （保持后续随机序列不变），仅保留的实例写入矩阵/颜色。
    *
    * @param geometry 已登记的实例几何
    * @param material 实例材质
-   * @param colors 可选颜色表
-   * @param place 摆放回调（第二个参数为实例序号）
-   * @returns 已挂载实例网格
+   * @param count 原始候选实例数（决定随机数消耗次数）
+   * @param colors 实例颜色表
+   * @param place 摆放回调（第二个参数为原始候选序号）
+   * @param retain 可选保留谓词，返回 false 的候选只消耗随机数、不写入实例
+   * @returns 已挂载实例网格（实际实例数为保留的候选数）
    */
   const addInstances = <C extends string>(
     geometry: BufferGeometry,
     material: Material,
     count: number,
     colors: readonly C[],
-    place: (target: Object3D, index: number) => void
+    place: (target: Object3D, index: number) => void,
+    retain?: (index: number) => boolean
   ): InstancedMesh => {
-    const mesh = tracker.instancedMesh(new T.InstancedMesh(geometry, material, count))
+    /** 实际写入的实例数（未提供 retain 时等于 count） */
+    let retainedCount = 0
+    for (let i = 0; i < count; i++) {
+      if (!retain || retain(i)) retainedCount++
+    }
+    const mesh = tracker.instancedMesh(new T.InstancedMesh(geometry, material, retainedCount))
     const paint = new T.Color()
+    /** 写入游标：只对保留实例递增，setMatrixAt / setColorAt 序号一致 */
+    let cursor = 0
     for (let i = 0; i < count; i++) {
       dummy.position.set(0, 0, 0)
       dummy.rotation.set(0, 0, 0)
       dummy.scale.set(1, 1, 1)
       place(dummy, i)
       dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-      mesh.setColorAt(i, paint.set(random.pick(colors)))
+      const color = random.pick(colors)
+      if (retain && !retain(i)) continue
+      mesh.setMatrixAt(cursor, dummy.matrix)
+      mesh.setColorAt(cursor, paint.set(color))
+      cursor++
     }
     mount(mesh)
     return mesh
@@ -397,7 +412,12 @@ export function buildUnderwater(
     return [x, z]
   }
 
-  /** 1900 颗小卵石：二十面体低模 + 随机压扁比例 */
+  /**
+   * 1900 颗小卵石候选（二十面体低模 + 随机压扁比例）
+   *
+   * 为保持后续水下随机序列不变，仍完整执行 1900 次摆放与取色，
+   * 仅按 index % 3 !== 2 确定性写入 1267 颗（约减 1/3）。
+   */
   addInstances(
     own(new T.IcosahedronGeometry(1, 0)),
     instancedMaterial,
@@ -409,7 +429,8 @@ export function buildUnderwater(
       target.position.set(x, height(x, z) + radius * 0.25, z)
       target.rotation.set(random() * 6, random() * 6, random() * 6)
       target.scale.set(radius * random.range(0.8, 1.5), radius * random.range(0.5, 0.9), radius)
-    }
+    },
+    (index) => index % 3 !== 2
   )
 
   /** 80 块中等卵石：十二面体压扁 + 港池边界内缩 */

@@ -3,7 +3,8 @@
  *
  * 构建顺序与原版一致：
  * 1. Lg：沿七段岸壁铺底层衬面与十层错缝砌石，再逐段铺压顶石并补立缝，最后砌转角大石；
- * 2. bw：用 InstancedMesh 在两套随机序列上布置贻贝壳、藤壶底盘与藤壶球体，
+ * 2. bw：用 InstancedMesh 在两套随机序列上布置贻贝壳、藤壶底盘与藤壶球体
+ *    （贻贝 2827→1884、藤壶 1001→668，按确定性比例抽稀写入，随机序列不变），
  *    这些实例不投影、不参与反射（LAYER_NOREFLECT）；
  * 3. Mw：在岸壁上按三组随机序列生成三色海藻叶片（带 aSway 的风摆网格，涨落两簇）。
  */
@@ -160,9 +161,9 @@ function addQuayGrowth(scope: HarborTerrainScope, frames: HarborWallSegment[]): 
   const { ctx, root, owned } = scope
   const { THREE, geo, paint } = ctx
   const rng = geo.rng(77)
-  /** 贻贝壳实例矩阵（每簇 5–16 个） */
+  /** 贻贝壳候选实例矩阵（每簇 5–16 个；全部生成后按 2/3 抽稀写入实例） */
   const shellMatrices: Matrix4[] = []
-  /** 藤壶实例矩阵（每簇 5–13 个） */
+  /** 藤壶候选实例矩阵（每簇 5–13 个；全部生成后按 6/9 抽稀写入实例） */
   const barnacleMatrices: Matrix4[] = []
   const outward = new THREE.Vector3(0, 0, 1)
   const align = new THREE.Quaternion()
@@ -247,10 +248,11 @@ function addQuayGrowth(scope: HarborTerrainScope, frames: HarborWallSegment[]): 
     }
   }
 
-  // 贻贝壳几何：沿法线朝外的截锥；藤壶底盘圆片 + 藤壶球体（二十面体细分 0）
-  const shellGeometry = owned.geometry(new THREE.CylinderGeometry(0.026, 0.07, 0.062, 6, 1))
+  // 贻贝壳几何：沿法线朝外的截锥（径向 4 段，原版 6 段）；藤壶底盘圆片（4 段，原版 6 段）
+  // + 藤壶球体（二十面体细分 0，保持低模）
+  const shellGeometry = owned.geometry(new THREE.CylinderGeometry(0.026, 0.07, 0.062, 4, 1))
   shellGeometry.rotateX(Math.PI / 2)
-  const footGeometry = owned.geometry(new THREE.CircleGeometry(0.018, 6))
+  const footGeometry = owned.geometry(new THREE.CircleGeometry(0.018, 4))
   footGeometry.translate(0, 0, 0.033)
   const barnacleGeometry = owned.geometry(new THREE.IcosahedronGeometry(1, 0))
 
@@ -270,17 +272,37 @@ function addQuayGrowth(scope: HarborTerrainScope, frames: HarborWallSegment[]): 
     return mesh
   }
 
-  addInstances(shellGeometry, paint('#d3d4c6', { emissive: 0.05, gloss: 0.3 }), shellMatrices)
-  addInstances(footGeometry, paint('#4b5d5c'), shellMatrices)
+  // §5.1 减微小几何：矩阵仍按原随机序列完整生成，仅在写入实例时做确定性抽稀
+  /** 贻贝壳抽稀：保留 index % 3 !== 0（2827 → 1884，约减 33.4%） */
+  const keepShell = (_: Matrix4, index: number): boolean => index % 3 !== 0
+  /** 藤壶抽稀：每 9 个保留前 6 个（1001 → 668，约减 33.3%） */
+  const keepBarnacle = (_: Matrix4, index: number): boolean => index % 9 < 6
+  /** 抽稀后的贻贝矩阵（壳体与底盘圆片共用同一批实例） */
+  const retainedShellMatrices = shellMatrices.filter(keepShell)
+  /** 抽稀后的浅灰藤壶矩阵（保留原 index % 3 !== 0 配色组） */
+  const lightBarnacleMatrices = barnacleMatrices.filter(
+    (matrix, index) => keepBarnacle(matrix, index) && index % 3 !== 0
+  )
+  /** 抽稀后的米白藤壶矩阵（保留原 index % 3 === 0 配色组） */
+  const creamBarnacleMatrices = barnacleMatrices.filter(
+    (matrix, index) => keepBarnacle(matrix, index) && index % 3 === 0
+  )
+
+  addInstances(
+    shellGeometry,
+    paint('#d3d4c6', { emissive: 0.05, gloss: 0.3 }),
+    retainedShellMatrices
+  )
+  addInstances(footGeometry, paint('#4b5d5c'), retainedShellMatrices)
   addInstances(
     barnacleGeometry,
     paint('#a9a692', { emissive: 0.05, gloss: 0.35 }),
-    barnacleMatrices.filter((_, index) => index % 3 !== 0)
+    lightBarnacleMatrices
   )
   addInstances(
     barnacleGeometry,
     paint('#d3cdbb', { emissive: 0.05, gloss: 0.35 }),
-    barnacleMatrices.filter((_, index) => index % 3 === 0)
+    creamBarnacleMatrices
   )
 
   addQuaySeaweed(scope, frames)
