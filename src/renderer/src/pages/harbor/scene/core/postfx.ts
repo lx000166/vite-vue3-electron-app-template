@@ -1,9 +1,10 @@
 /**
  * 港景后处理管线 — 从原版 Pg 完整移植
  *
- * 主场景 → RGBA8/sRGB 主 RT（MSAA 2×/4×，Float 深度）
+ * 主场景 → RGBA8/sRGB 主 RT（MSAA 0×/2×，Float 深度；0× 时合成 pass 用 FXAA 平滑边缘）
  *   → 1/4 线性分辨率 Bloom 横/纵 5-tap（RGBA16F）
- *   → 全分辨率合成：深度二阶导屏幕空间描边 + Bloom + 高调低对比调色 + 纸纹噪点 + 暗角 + 手动 sRGB 编码
+ *   → 全分辨率合成：可选 FXAA（低档关闭 MSAA 时启用）+ 深度二阶导屏幕空间描边 + Bloom
+ *     + 高调低对比调色 + 纸纹噪点 + 暗角 + 手动 sRGB 编码
  *
  * 共 3 个全屏 pass（Bloom 横、Bloom 纵、合成），不使用 EffectComposer。
  * 由 HarborRuntime 调用 setSize / render；所有 RT、几何、材质由本管线释放。
@@ -48,7 +49,7 @@ void main() {
 /** 合成 pass：描边 + Bloom + 调色 + 纸纹 + 暗角 + sRGB 编码 */
 const COMPOSITE_FRAGMENT = `
 uniform sampler2D tColor, tDepth, tBloom;
-uniform vec2 uTexel; uniform mat4 uProjInv; uniform float uLine, uLineWidth, uTime;
+uniform vec2 uTexel; uniform mat4 uProjInv; uniform float uLine, uLineWidth, uTime, uFxaa;
 varying vec2 vUv;
 
 vec3 viewPos(vec2 uv) {
@@ -56,8 +57,39 @@ vec3 viewPos(vec2 uv) {
   vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   return p.xyz / p.w;
 }
+// FXAA（简化版）：在感知亮度上找高对比边缘，沿垂直于边缘的方向做 5-tap 混合，平滑低档关闭 MSAA 的锯齿
+float fxaaLuma(vec3 rgb) {
+  // 主 RT 为 sRGB 纹理，采样已解码到线性；用平方根近似感知空间亮度
+  return dot(sqrt(max(rgb, vec3(0.0))), vec3(0.299, 0.587, 0.114));
+}
+vec3 fxaaSample(vec2 uv) {
+  return texture2D(tColor, clamp(uv, vec2(0.0), vec2(1.0))).rgb;
+}
+vec3 fxaa(vec2 uv) {
+  vec3 rgbM = fxaaSample(uv);
+  float lumaM = fxaaLuma(rgbM);
+  float lumaNW = fxaaLuma(fxaaSample(uv + vec2(-1.0, -1.0) * uTexel));
+  float lumaNE = fxaaLuma(fxaaSample(uv + vec2(1.0, -1.0) * uTexel));
+  float lumaSW = fxaaLuma(fxaaSample(uv + vec2(-1.0, 1.0) * uTexel));
+  float lumaSE = fxaaLuma(fxaaSample(uv + vec2(1.0, 1.0) * uTexel));
+  float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+  float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+  // 低对比度区域直接返回原采样，避免整体发软
+  if (lumaMax - lumaMin < max(0.0312, lumaMax * 0.125)) return rgbM;
+  float dirX = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+  float dirY = (lumaNW + lumaSW) - (lumaNE + lumaSE);
+  float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * (0.25 * 0.25), 1.0 / 128.0);
+  float rcpDirMin = 1.0 / (min(abs(dirX), abs(dirY)) + dirReduce);
+  vec2 dir = clamp(vec2(dirX, dirY) * rcpDirMin, vec2(-8.0), vec2(8.0)) * uTexel;
+  vec3 rgbA = 0.5 * (
+    fxaaSample(uv + dir * (1.0 / 3.0 - 0.5)) + fxaaSample(uv + dir * (2.0 / 3.0 - 0.5))
+  );
+  vec3 rgbB = rgbA * 0.5 + 0.25 * (fxaaSample(uv + dir * -0.5) + fxaaSample(uv + dir * 0.5));
+  float lumaB = fxaaLuma(rgbB);
+  return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+}
 void main() {
-  vec3 col = texture2D(tColor, vUv).rgb;
+  vec3 col = uFxaa > 0.5 ? fxaa(vUv) : texture2D(tColor, vUv).rgb;
   vec2 o = uTexel * uLineWidth;
   vec3 c = viewPos(vUv);
   vec3 l = viewPos(vUv - vec2(o.x, 0.0)), r = viewPos(vUv + vec2(o.x, 0.0));
@@ -97,8 +129,8 @@ void main() {
 export interface HarborPostPipeline {
   /** 主场景 RT（已含深度纹理；可供调试/统计读取） */
   target: WebGLRenderTarget
-  /** 主 RT 像素尺寸、像素比（仅用于描边宽度）与 MSAA samples */
-  setSize(width: number, height: number, pixelRatio: number, samples?: number): void
+  /** 主 RT 像素尺寸、像素比（仅用于描边宽度）、MSAA samples 与是否启用合成 pass FXAA */
+  setSize(width: number, height: number, pixelRatio: number, samples?: number, fxaa?: boolean): void
   /** 渲染主场景 + Bloom + 合成到屏幕 */
   render(scene: Scene, camera: PerspectiveCamera): void
   /** 释放全部 RT/几何/材质/深度纹理 */
@@ -156,7 +188,8 @@ export function createHarborPostPipeline(renderer: WebGLRenderer): HarborPostPip
       uProjInv: { value: new Matrix4() },
       uLine: { value: 1 },
       uLineWidth: { value: 1 },
-      uTime: { value: 0 }
+      uTime: { value: 0 },
+      uFxaa: { value: 0 }
     },
     vertexShader: FULLSCREEN_VERTEX,
     fragmentShader: COMPOSITE_FRAGMENT,
@@ -174,8 +207,8 @@ export function createHarborPostPipeline(renderer: WebGLRenderer): HarborPostPip
     renderer.render(quadScene, quadCamera)
   }
 
-  /** 同步 RT 尺寸与 MSAA samples（原版 setSize 逻辑） */
-  function setSize(w: number, h: number, pixelRatio: number, samples = 4): void {
+  /** 同步 RT 尺寸、MSAA samples 与合成 pass 的 FXAA 开关 */
+  function setSize(w: number, h: number, pixelRatio: number, samples = 2, fxaa = false): void {
     width = w
     height = h
     if (target.samples !== samples) {
@@ -187,6 +220,7 @@ export function createHarborPostPipeline(renderer: WebGLRenderer): HarborPostPip
     bloomResult.setSize(bloomTemp.width, bloomTemp.height)
     compositeMaterial.uniforms.uTexel.value.set(1 / w, 1 / h)
     compositeMaterial.uniforms.uLineWidth.value = Math.max(1, pixelRatio * 0.85)
+    compositeMaterial.uniforms.uFxaa.value = fxaa ? 1 : 0
   }
 
   /** 执行：主场景 RT → Bloom 横 → Bloom 纵 → 合成到屏幕 */

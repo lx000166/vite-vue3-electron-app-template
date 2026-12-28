@@ -60,7 +60,7 @@ interface QualityOption {
   level: HarborQualityLevel
   /** 档位中文名，取自 HARBOR_QUALITY_LABELS */
   label: string
-  /** 悬停提示：该档位规格表中的基准 DPR 与 MSAA，仅供参考，实际值以运行时状态为准 */
+  /** 悬停提示：该档位规格表中的内部渲染比例与抗锯齿方式，仅供参考，实际值以运行时状态为准 */
   hint: string
 }
 
@@ -70,7 +70,9 @@ const qualityOptions: readonly QualityOption[] = HARBOR_QUALITY_LEVELS_ORDERED.m
   return {
     level,
     label: HARBOR_QUALITY_LABELS[level],
-    hint: `${HARBOR_QUALITY_LABELS[level]}档 · 基准 DPR ${spec.pr} · MSAA ${spec.samples}×`
+    hint: `${HARBOR_QUALITY_LABELS[level]}档 · 基准渲染比例 ${spec.pr} · ${
+      spec.fxaa ? 'FXAA' : `MSAA ${spec.samples}×`
+    }`
   }
 })
 
@@ -183,13 +185,14 @@ const activeLevel = computed<HarborQualityLevel>(() => {
   return props.qualityMode
 })
 
-/** 运行时实际状态行：档位 · 档名 · 实际 DPR · 实际 MSAA */
+/** 运行时实际状态行：档位 · 档名 · 实际 DPR · 实际抗锯齿（MSAA 或 FXAA） */
 const qualityStateText = computed(() => {
   const state = props.qualityState
   if (!state) return ''
   const label = HARBOR_QUALITY_LABELS[state.level]
   const pixelRatio = formatPixelRatio(state.pixelRatio)
-  return `${state.level} 档 · ${label} · DPR ${pixelRatio} · MSAA ${state.samples}×`
+  const antialias = state.fxaa ? 'FXAA' : `MSAA ${state.samples}×`
+  return `${state.level} 档 · ${label} · DPR ${pixelRatio} · ${antialias}`
 })
 
 /** 模式说明小字：与状态胶囊同一优先级（URL > 自动 > 手动） */

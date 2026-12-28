@@ -4,12 +4,14 @@
  *
  * 职责：
  * - 默认插槽承载世界组件（HarborBase / HarborLandscape / HarborBuildings / HarborProps / HarborBoats / HarborFx）
- * - 提供全局光照：半球光 + 暖色平行光（3072² 阴影、每 3 帧更新、预热两帧），参数随光照模式预设切换
+ * - 提供全局光照：半球光 + 暖色平行光（阴影 2048²、低档 1024²/1536²，预热后每 12/20 帧低频刷新），参数随光照模式预设切换
  * - 光照 / 天空盒切换：默认港景晴空不加载 EXR；请求晨光时懒加载 Morning Sky EXR 与 PMREM 环境，
  *   失败或加载中切回时保持/回退港景晴空，离场时释放已加载的天空资源
  * - 通过 useTresContext / useLoop 接管全部渲染：
- *   天气与 onUpdate → 平面反射（水/地隔帧交替）→ 阴影节奏 → 主 RT →
- *   Bloom 横/纵 → 描边调色合成 → 画质（原版 5 档 DPR/MSAA：默认自动，手动选档后固定）
+ *   天气与 onUpdate → 水面反射（比例 0.44、每 3 帧更新）→ 阴影低频刷新 → 主 RT（MSAA 最高 2×，低档 FXAA）→
+ *   Bloom 横/纵 → 描边调色合成 → 画质（5 档内部渲染比例 0.8–0.95，最高档按系统 DPR 封顶 1.25：默认自动，手动选档后固定）
+ * - 性能优化 5.1 第一梯队：阴影降规格与低频刷新、投影白名单、去掉湿地面平面反射、水面反射降档、
+ *   分辨率/抗锯齿预算调整；微小几何减量在各模块 builder 内完成
  * - 拥有共享资源（材质库 / 几何缓存 / 反射 RT / 动态世界状态）的创建与释放
  * - R / L 键触发彩虹 / 灯塔事件（与 t= 捕获模式、?q= 固定档位一致）
  * - 页面加载门禁：sceneComplete=false 时不渲染/不计画质；场景模块全部挂载后完成预热帧并 emit('ready')
@@ -39,6 +41,8 @@ import { batchReadyHarborRoots, disposeHarborBatching } from './core/batching'
 import { createHarborPostPipeline, type HarborPostPipeline } from './core/postfx'
 import { createHarborCompassHud, type HarborCompassHud } from './hud/compassHud'
 import { disposeHarborBuildContext, getHarborBuildContext, setHarborCamera } from './resources'
+import { HARBOR_WATER_REFLECTION_INTERVAL } from './core/reflection'
+import { applyHarborRenderBudget } from './core/renderBudget'
 import {
   HARBOR_LIGHTING_PRESETS,
   type HarborLightingMode,
@@ -136,7 +140,7 @@ let frameDelta = 0
 let appliedViewportKey = ''
 /** 最近一次视口或画质变更的时间（performance.now） */
 let lastViewportChangeAt = -Infinity
-/** 本帧是否必须同时刷新两路反射（尺寸/像素比/采样或 MSAA 变更导致 RT 刚重建） */
+/** 本帧是否必须立即刷新水面反射（尺寸/像素比/抗锯齿或光照切换导致 RT/画面需要重建） */
 let forceReflectionRender = false
 
 /** 重置自动画质的统计窗口与冷却时间（重新进入、切换模式时调用） */
@@ -150,10 +154,12 @@ function resetQualitySampling(cooldown: number): void {
 function publishQualityState(): void {
   if (!qualityStateDirty) return
   qualityStateDirty = false
+  const spec = HARBOR_QUALITY_LEVELS[qualityLevel]
   emit('quality-state', {
     level: qualityLevel,
     pixelRatio: renderer.getPixelRatio(),
-    samples: HARBOR_QUALITY_LEVELS[qualityLevel].samples,
+    samples: spec.samples,
+    fxaa: spec.fxaa,
     mode: resolveApplyMode()
   })
 }
@@ -166,6 +172,10 @@ renderer.outputColorSpace = SRGBColorSpace
 renderer.info.autoReset = false
 renderer.setClearColor(new Color(harbor.PAL.skyMid), 1)
 const post: HarborPostPipeline = createHarborPostPipeline(renderer)
+/** 方向光引用：按画质档位切换阴影图尺寸（5.1：3072² → 2048²，低档 1024²/1536²） */
+let sunLight: DirectionalLight | null = null
+/** 是否需要在下一帧主画面刷新阴影图（预热、光照/档位/视口变化后置位） */
+let shadowRefreshPending = true
 /**
  * 左下角做旧黄铜风玫瑰 HUD：同一 WebGLRenderer 在主画面合成之后用 scissor 叠加。
  * 创建/构建失败只记录错误并跳过 HUD，不影响港景主体加载。
@@ -233,9 +243,10 @@ function setSkyDomeVisible(visible: boolean): void {
   if (dome) dome.visible = visible
 }
 
-/** 光照切换后的统一刷新：下一帧强制重绘两路反射与阴影，并延长画质冷却，避免切换帧被自动降档 */
+/** 光照切换后的统一刷新：下一帧强制重绘水面反射并刷新阴影，同时延长画质冷却，避免切换帧被自动降档 */
 function refreshLightingOutput(): void {
   forceReflectionRender = true
+  shadowRefreshPending = true
   renderer.shadowMap.needsUpdate = true
   resetQualitySampling(Math.max(qualityCooldown, 0.6))
 }
@@ -414,12 +425,29 @@ function disposeLighting(): void {
 
 // ── 全局光照参数（主平行光阴影配置） ────────────────────────
 
-/** 在挂载后把方向光配置成原版太阳：3072² 阴影、覆盖港区的正交范围、每 3 帧更新 */
+/**
+ * 按当前画质档位切换阴影图尺寸（5.1：3072² → 2048²，低档 1024²/1536²）。
+ * 尺寸变化时释放旧阴影 RT 并由下一帧主画面按新尺寸重建；同时标记本帧立即刷新阴影。
+ *
+ * @param size 目标阴影图边长（像素）
+ */
+function applyShadowMapSize(size: number): void {
+  const light = sunLight
+  if (!light || light.shadow.mapSize.x === size) return
+  light.shadow.mapSize.set(size, size)
+  light.shadow.map?.dispose()
+  light.shadow.map = null
+  shadowRefreshPending = true
+}
+
+/** 在挂载后把方向光配置成港景太阳：阴影图尺寸随当前画质档位，覆盖港区正交范围，低频刷新由渲染循环控制 */
 function configureSunLight(): void {
   const light = scene.value.getObjectByName('harbor-sun') as DirectionalLight | undefined
   if (!light) return
+  sunLight = light
   light.castShadow = true
-  light.shadow.mapSize.set(3072, 3072)
+  const shadowSize = HARBOR_QUALITY_LEVELS[qualityLevel].shadowMapSize
+  light.shadow.mapSize.set(shadowSize, shadowSize)
   Object.assign(light.shadow.camera, {
     left: -46,
     right: 46,
@@ -432,6 +460,7 @@ function configureSunLight(): void {
   light.shadow.bias = -0.0004
   light.shadow.normalBias = 0.035
   light.shadow.radius = 2.5
+  shadowRefreshPending = true
 }
 
 /** 主相机需要启用 layer 1（NOREFLECT 小件不参与反射，但主视图可见）；并同步给 FX 读取 */
@@ -451,16 +480,19 @@ function resolveViewport(): {
   height: number
   pixelRatio: number
   samples: number
+  fxaa: boolean
+  shadowMapSize: number
   key: string
 } | null {
   const width = ctx.sizes.width.value || window.innerWidth
   const height = ctx.sizes.height.value || window.innerHeight
   if (!width || !height) return null
   const quality = HARBOR_QUALITY_LEVELS[qualityLevel]
-  // 最高档跟随系统 DPR（限制在 1.5–2），其余档位使用固定像素比
+  // 5.1：低档固定内部渲染比例（0.8–0.95），最高档在 1.0 基础上按系统 DPR 放大但封顶 1.25；
+  // 高 DPI 屏不再放大到 1.5–2，并保留大窗口像素上限保护
   const targetPixelRatio =
     qualityLevel === HARBOR_QUALITY_LEVELS.length - 1
-      ? Math.min(2, Math.max(1.5, window.devicePixelRatio || 1))
+      ? quality.pr * Math.min(1.25, Math.max(1, window.devicePixelRatio || 1))
       : quality.pr
   const pixelRatio = Math.min(targetPixelRatio, Math.sqrt(MAX_PIXELS / (width * height)))
   return {
@@ -468,7 +500,9 @@ function resolveViewport(): {
     height,
     pixelRatio,
     samples: quality.samples,
-    key: `${width}|${height}|${pixelRatio}|${quality.samples}`
+    fxaa: quality.fxaa,
+    shadowMapSize: quality.shadowMapSize,
+    key: `${width}|${height}|${pixelRatio}|${quality.samples}|${quality.fxaa}|${quality.shadowMapSize}`
   }
 }
 
@@ -476,10 +510,10 @@ function resolveViewport(): {
  * 在帧首同步视口与画质对应的全部渲染资源。
  *
  * - 尺寸只认 TresJS 的 ctx.sizes（其 setSize / 相机 aspect 也使用同一来源），不再单独监听
- *   window.resize；尺寸、宽高比、像素比和后处理/两路反射 RT 一次算完，避免一帧内混用新旧值。
+ *   window.resize；尺寸、宽高比、像素比和后处理/水面反射 RT 一次算完，避免一帧内混用新旧值。
  * - TresJS 的设备 DPR watcher 若回写了 renderer 的像素比，下一帧这里也会检测并纠正。
- * - 任何 RT 重建都会清空其内容，而反射是隔帧交替渲染的；因此标记本帧强制重绘两路反射，
- *   否则某一路会在当前帧采样到刚清空的反射纹理，表现为水面/地面闪烁。
+ * - 任何 RT 重建都会清空其内容，而水面反射每 3 帧才更新一次；因此标记本帧强制重绘水面反射，
+ *   否则水面会采样到刚清空的反射纹理而闪烁。
  * - 尺寸或画质变更时重置画质采样窗口，并在窗口稳定前冻结升降档，避免缩放掉帧引发画质抖动。
  *
  * @returns 本次是否重新应用了视口/画质设置
@@ -504,9 +538,10 @@ function syncViewport(): boolean {
   }
   const pixelWidth = Math.floor(viewport.width * viewport.pixelRatio)
   const pixelHeight = Math.floor(viewport.height * viewport.pixelRatio)
-  post.setSize(pixelWidth, pixelHeight, viewport.pixelRatio, viewport.samples)
+  post.setSize(pixelWidth, pixelHeight, viewport.pixelRatio, viewport.samples, viewport.fxaa)
   harbor.reflect.water.setSize(pixelWidth, pixelHeight)
-  harbor.reflect.ground.setSize(pixelWidth, pixelHeight)
+  // 阴影图尺寸随档位切换（低档 1024²/1536²，其余 2048²）
+  applyShadowMapSize(viewport.shadowMapSize)
 
   appliedViewportKey = viewport.key
   lastViewportChangeAt = performance.now()
@@ -544,7 +579,7 @@ function adjustQuality(rawDelta: number): void {
     qualityLevel = next
     qualityCooldown = 0.6
     qualityStateDirty = true
-    // 新档位在下一帧由 syncViewport 统一应用，并随之强制同步两路反射
+    // 新档位在下一帧由 syncViewport 统一应用，并随之强制刷新水面反射
   }
 }
 
@@ -567,7 +602,7 @@ const stopClock = loop.onBeforeRender(({ delta }) => {
 let frameIndex = 0
 /** 是否已向页面发出 ready（每个挂载周期只发一次） */
 let readyEmitted = false
-/** 原版预热：前两帧两路反射都更新、阴影连续更新；之后反射隔帧、阴影每 3 帧 */
+/** 预热：前两帧水面反射与阴影连续更新；之后水面反射每 3 帧、阴影每 12/20 帧低频刷新 */
 const restoreRender = loop.render((notifySuccess) => {
   // 场景模块未全部挂载前保持静默：不渲染半成品，也不测画质
   if (!props.sceneComplete) {
@@ -581,25 +616,34 @@ const restoreRender = loop.render((notifySuccess) => {
     return
   }
   renderer.info.reset()
-  // 帧首统一应用尺寸/画质：此后本帧内不再重建主 RT、后处理 RT 或任何一路反射 RT
+  // 帧首统一应用尺寸/画质：此后本帧内不再重建主 RT、后处理 RT 或水面反射 RT
   syncViewport()
   // 视口/档位/DPR 变化后回传实际画质；仅状态变化时 emit
   publishQualityState()
+  // 5.1：先做投影白名单与反射大轮廓过滤（只降级、可重复调用），必须在静态合批之前执行，
+  // 让合批按 material.side | castShadow | layers.mask 分组时继承已收紧的属性
+  applyHarborRenderBudget(mainScene)
   // 原版静态合批：对刚挂载完成的模块根组合并 painted 小件（每根组只处理一次）
   if (!noBatch) {
     batchReadyHarborRoots(mainScene, harbor.mats)
   }
   const warmup = frameIndex < 2
-  // RT 刚重建/画质刚变化时两路都重画，绝不让水或湿地面采样到清空后的反射纹理
-  const renderBothReflections = warmup || forceReflectionRender
-  if (renderBothReflections || frameIndex % 2 === 0) {
+  // 5.1：水面反射每 3 帧更新一次（反射比例 0.44）；RT 刚重建/画质或光照切换时立即重绘，
+  // 绝不让水面采样到清空后的反射纹理
+  const refreshWaterReflection = warmup || forceReflectionRender
+  // 反射 pass 的相机只启用 layer 0（不反射的小件/粒子/细枝叶不在其中）；为避免这一帧的阴影
+  // 刷新在反射 pass 中被消费掉而漏掉 layer 1 的大剪影，先抑制反射渲染时的阴影更新，
+  // 把本帧阴影刷新留给随后的主相机渲染（主相机启用 layer 0 + 1）
+  renderer.shadowMap.needsUpdate = false
+  if (refreshWaterReflection || frameIndex % HARBOR_WATER_REFLECTION_INTERVAL === 0) {
     harbor.reflect.water.render(renderer, mainScene, active)
   }
-  if (renderBothReflections || frameIndex % 2 === 1) {
-    harbor.reflect.ground.render(renderer, mainScene, active)
-  }
   forceReflectionRender = false
-  renderer.shadowMap.needsUpdate = warmup || frameIndex % 3 === 0
+  // 5.1：阴影图按档位低频刷新（默认每 12 帧、低档每 20 帧）；预热、光照/档位/视口变化立即刷新
+  const shadowInterval = HARBOR_QUALITY_LEVELS[qualityLevel].shadowInterval
+  const refreshShadow = warmup || shadowRefreshPending || frameIndex % shadowInterval === 0
+  renderer.shadowMap.needsUpdate = refreshShadow
+  if (refreshShadow) shadowRefreshPending = false
   post.render(mainScene, active)
   // 主画面合成后再叠加风玫瑰指南针：共用 renderer，不参与主场景反射/阴影/遮挡
   compassHud?.render(renderer, active.quaternion, HARBOR_UNIFORMS.uTime.value)
@@ -615,6 +659,7 @@ const restoreRender = loop.render((notifySuccess) => {
         level: HarborQualityLevel
         pr: number
         samples: number
+        fxaa: boolean
         mode: HarborQualityApplyMode
       }
       __ready?: boolean
@@ -623,6 +668,7 @@ const restoreRender = loop.render((notifySuccess) => {
       level: qualityLevel,
       pr: renderer.getPixelRatio(),
       samples: HARBOR_QUALITY_LEVELS[qualityLevel].samples,
+      fxaa: HARBOR_QUALITY_LEVELS[qualityLevel].fxaa,
       mode: resolveApplyMode()
     })
     debugWindow.__stats = {
@@ -645,6 +691,7 @@ watch(
     resetQualitySampling(1.5)
     appliedViewportKey = ''
     forceReflectionRender = true
+    shadowRefreshPending = true
     qualityStateDirty = true
   },
   { immediate: true }
@@ -652,7 +699,7 @@ watch(
 
 /**
  * 面板画质模式变化：
- * - 手动档位：切到所选 0–4 档并停止自动升降（下一帧由 syncViewport 应用并强制双路反射）
+ * - 手动档位：切到所选 0–4 档并停止自动升降（下一帧由 syncViewport 应用并强制刷新水面反射与阴影）
  * - 恢复自动：保留当前档位作为起点，重置统计窗口/上限后重新进入 5 档自适应
  * - ?q= 调试固定期间忽略面板模式变化
  */

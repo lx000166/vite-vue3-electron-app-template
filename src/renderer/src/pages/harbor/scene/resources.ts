@@ -27,7 +27,7 @@ import type { HarborTextureBundle } from './assets/textureLoader'
 let materials: HarborMaterials | undefined
 /** 当前挂载周期的共享几何工具（几何缓存 + 动态几何） */
 let geometry: HarborGeometryKit | undefined
-/** 当前挂载周期的两路反射（水面 / 湿地面） */
+/** 当前挂载周期的水面反射（5.1 起不再创建湿地面反射） */
 let reflections: HarborReflectionSet | undefined
 /** 当前挂载周期的动态世界状态 */
 let world: HarborWorldState | undefined
@@ -87,7 +87,7 @@ export function getHarborGeometryKit(): HarborGeometryKit {
   return geometry
 }
 
-/** 取得（必要时创建）当前挂载周期的两路反射 */
+/** 取得（必要时创建）当前挂载周期的水面反射 */
 export function getHarborReflections(): HarborReflectionSet {
   if (!reflections) reflections = createHarborReflectionSet()
   return reflections

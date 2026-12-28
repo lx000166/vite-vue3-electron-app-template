@@ -44,7 +44,7 @@ export interface HarborBuildContext {
   textures: HarborTextureBundle
   /** FX 基础图元（glow/lightShaft/caustics/LAYER_NOREFLECT） */
   fx: typeof harborFxPrimitives
-  /** 水/地两路平面反射 */
+  /** 水面平面反射（5.1 起湿地面改用天空色近似，不再有地面反射路） */
   reflect: HarborReflectionSet
   /** 天气/事件状态（原版 c.weather） */
   weather: HarborWeatherState

@@ -1,13 +1,15 @@
 /**
- * 港景平面反射 — 从原版 Fd / reflect 移植
+ * 港景水面平面反射 — 从原版 Fd / reflect 移植（性能优化 5.1：去掉湿地面反射）
  *
- * 每路反射拥有独立 WebGLRenderTarget（sRGB，无 MSAA）与镜像透视相机：
+ * 水面反射拥有独立 WebGLRenderTarget（sRGB，无 MSAA）与镜像透视相机：
  * - 相机只渲染 layer 0（不渲染 LAYER_NOREFLECT = 1 的物体）
  * - 通过反射平面镜像相机位置/朝向，并用斜裁剪近平面避免平面下方物体进入反射
  * - 输出 texture（材质采样）与 matrix（世界坐标 → 反射纹理投影坐标）
  *
- * 水面反射高度 0、比例 0.55；湿地面反射高度 2、比例 0.4（由 HarborRuntime 创建）。
- * 反射的隔帧调度、尺寸同步在渲染管线里完成。
+ * 5.1 第一梯队降档：
+ * - 反射比例由 0.55 降到 0.44（RT 像素数按线性比例平方下降）
+ * - 不再创建湿地面反射路与 RT；湿地面改用天空色近似（见 terrain/wetGround*）
+ * - 水面反射由 HarborRuntime 每 3 帧更新一次（隔 2 帧），并只反射大轮廓
  */
 import {
   Matrix4,
@@ -38,10 +40,10 @@ export interface HarborReflection {
 /**
  * 创建一路平面反射（对应原版 Fd）。
  *
- * @param planeY 反射平面高度（水面 0 / 湿地面 2）
- * @param scale 相对主渲染像素的分辨率比例（水面 0.55 / 地面 0.4）
+ * @param planeY 反射平面高度（水面 0）
+ * @param scale 相对主渲染像素的分辨率比例（默认 0.44）
  */
-export function createHarborReflection(planeY: number, scale = 0.5): HarborReflection {
+export function createHarborReflection(planeY: number, scale = 0.44): HarborReflection {
   const renderTarget = new WebGLRenderTarget(16, 16, { colorSpace: SRGBColorSpace })
   const reflectionCamera = new PerspectiveCamera()
   reflectionCamera.layers.set(0)
@@ -133,22 +135,24 @@ export function createHarborReflection(planeY: number, scale = 0.5): HarborRefle
   return { texture: renderTarget.texture, matrix: textureMatrix, setSize, render, dispose }
 }
 
-/** 两岸反射集合（对应原版 reflect） */
+/** 水面反射比例（5.1：0.55 → 0.44） */
+export const HARBOR_WATER_REFLECTION_SCALE = 0.44
+/** 水面反射更新间隔（帧；5.1：隔帧交替 → 每 3 帧一次） */
+export const HARBOR_WATER_REFLECTION_INTERVAL = 3
+
+/** 水面反射集合（对应原版 reflect；5.1 起只保留水面一路） */
 export interface HarborReflectionSet {
   water: HarborReflection
-  ground: HarborReflection
 }
 
-/** 创建水/地两路反射（水面高度 0、比例 0.55；地面高度 2、比例 0.4） */
+/** 创建水面反射（高度 0、比例 0.44）；不再创建湿地面反射 RT */
 export function createHarborReflectionSet(): HarborReflectionSet {
   return {
-    water: createHarborReflection(0, 0.55),
-    ground: createHarborReflection(2, 0.4)
+    water: createHarborReflection(0, HARBOR_WATER_REFLECTION_SCALE)
   }
 }
 
-/** 释放两路反射 */
+/** 释放水面反射 */
 export function disposeHarborReflectionSet(set: HarborReflectionSet): void {
   set.water.dispose()
-  set.ground.dispose()
 }

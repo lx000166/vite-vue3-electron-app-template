@@ -1,10 +1,12 @@
 /**
  * 港景地形 — 湿地面材质 GLSL（原版 app-foundation 的 yc / au）
  *
- * fragmentPars：反射/水洼 uniforms、gPud/gRim/gWet/gUp 中间量、雨滴涟漪与裂纹函数；
+ * fragmentPars：水洼 uniforms、gPud/gRim/gWet/gUp 中间量、雨滴涟漪与裂纹函数；
  * fragColor：替换 three 的 color_fragment，叠加板缝/雨渍/颗粒/伸缩缝/水洼色带；
- * fragment：在 opaque_fragment 之前做湿地面平面反射采样、水洼涟漪扰动与闪光点。
- * 字符串内容与原版逐字一致（仅用模板插值替换水洼数量与雨滴涟漪函数）。
+ * fragment：在 opaque_fragment 之前混合天光 / 水洼倒影、涟漪与闪光点。
+ *
+ * 性能优化 5.1（第一梯队）：去掉湿地面平面反射——不再采样 uGRefl/uGMat，
+ * 改用天空色 + 菲涅尔近似天光倒影；水洼 mask（gPud/gRim/gWet）、涟漪、高光与闪光点保留。
  */
 
 /** 原版 au：雨滴落入水面的环形涟漪（返回 xy 扰动方向与 z 环强度） */
@@ -44,7 +46,7 @@ vec3 rainRipples(vec2 p, float t, float cell, float seed, float amount) {
  */
 export function createWetGroundFragmentPars(puddleCount: number): string {
   return `
-      uniform sampler2D uGRefl; uniform mat4 uGMat; uniform vec4 uPud[${puddleCount}];
+      uniform vec4 uPud[${puddleCount}];
       float gPud = 0.0, gRim = 0.0, gWet = 0.0, gUp = 0.0;
       ${RAIN_RIPPLES_GLSL}
       float crackLine(vec2 p) {
@@ -117,35 +119,27 @@ export function createWetGroundFragColor(puddleCount: number): string {
     `
 }
 
-/** 原版 yc 的 fragment：在 opaque_fragment 之前注入反射混合、水洼与闪光点 */
+/** 5.1 湿地面 fragment：用天空色近似天光倒影，在 opaque_fragment 之前注入水洼混合、涟漪与闪光点 */
 export const WET_GROUND_FRAGMENT = `
     if (gUp > 0.5) {
       vec2 p = vWPos.xz;
       vec3 Vw = normalize(cameraPosition - vWPos);
       float fres = pow(1.0 - clamp(Vw.y, 0.0, 1.0), 2.5);
-      vec4 rp = uGMat * vec4(vWPos, 1.0);
-      vec2 uv = rp.xy / rp.w;
-      float wob = vnoise(p * 3.2) - 0.5;
-      // 湿润表面：沿竖直方向拖开的模糊倒影
-      vec2 su = uv + vec2(wob * 0.006, 0.0);
-      vec3 sheen = (texture2D(uGRefl, su).rgb + texture2D(uGRefl, su + vec2(0.0, 0.012 + wob * 0.008)).rgb
-                  + texture2D(uGRefl, su - vec2(0.0, 0.012)).rgb + texture2D(uGRefl, su + vec2(0.004, 0.027)).rgb) * 0.25;
+      // 性能优化 5.1：去掉地面平面反射，以浅青高调天空色（线性空间近似）代替地面反射 RT 采样；
+      // 掠射角更亮、俯视略暗，保留湿面的天光层次。不再有物体倒影。
+      vec3 sky = vec3(0.58, 0.76, 0.78) * mix(0.92, 1.06, clamp(Vw.y, 0.0, 1.0));
+      // 湿润表面：天光拖影（原版的模糊竖直倒影改为天光色）
       float k = (0.055 + gWet * 0.15) * (0.55 + fres * 1.6);
-      outgoingLight = mix(outgoingLight, sheen, clamp(k, 0.0, 0.5) * (1.0 - gPud));
+      outgoingLight = mix(outgoingLight, sky, clamp(k, 0.0, 0.5) * (1.0 - gPud));
       // 水洼与涟漪
       vec3 rip = rainRipples(p, uTime, 0.85, 3.0, 0.85 * uRain);
-      vec2 puv = uv + rip.xy * 0.011 + vec2(vnoise(p * 1.6 + uTime * 0.25) - 0.5, vnoise(p * 1.6 - uTime * 0.2) - 0.5) * 0.004;
-      vec3 r = texture2D(uGRefl, puv).rgb;
-      float lum = dot(r, vec3(0.2126, 0.7152, 0.0722));
-      vec3 refl = r * vec3(0.70, 0.88, 0.93) + vec3(0.002, 0.016, 0.026);
-      refl = mix(refl, refl * vec3(0.50, 0.76, 0.90), 1.0 - smoothstep(0.17, 0.21, lum));
-      // 天空处透出深色水泥底，倒映的物体则更实
-      float solidR = 1.0 - smoothstep(0.34, 0.55, lum);
-      vec3 pc = mix(outgoingLight, refl, clamp(0.50 + fres * 0.36 + solidR * 0.36, 0.0, 0.94));
+      vec3 refl = sky * vec3(0.70, 0.88, 0.93) + vec3(0.002, 0.016, 0.026);
+      // 无水洼外的物体倒影：仅按菲涅尔混合天光色，保留深色水泥底透出的层次
+      vec3 pc = mix(outgoingLight, refl, clamp(0.50 + fres * 0.36, 0.0, 0.94));
       // 水洼里的浅天色色带与云块
       float band = step(0.67, vnoise(vec2((p.x - p.y) * 0.5 + uTime * 0.05, (p.x + p.y) * 1.9)));
       float blob = smoothstep(0.60, 0.615, vnoise(p * 0.75 + vec2(uTime * 0.04, 3.0)));
-      pc = mix(pc, vec3(0.72, 0.91, 0.90), max(band * 0.30, blob * 0.24) * (1.0 - solidR));
+      pc = mix(pc, vec3(0.72, 0.91, 0.90), max(band * 0.30, blob * 0.24));
       outgoingLight = mix(outgoingLight, pc, gPud);
       outgoingLight += gRim * vec3(0.20, 0.29, 0.31) * uSun;
       outgoingLight += rip.z * mix(0.07, 0.38, gPud) * vec3(0.95, 1.0, 0.98);
