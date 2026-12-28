@@ -83,6 +83,6 @@ export const HARBOR_LIGHTING_PRESETS: Record<HarborLightingMode, HarborLightingP
     backgroundIntensity: 0.9,
     environmentIntensity: 0.6,
     // 默认 31° 俯视只采样到 EXR 下方平色区；向上抬起约 46° 并偏航，让斜向朝霞与晨光进入画面
-    backgroundRotation: [-0.8, 0.8, 0]
+    backgroundRotation: [0, 0, 0]
   }
 }
