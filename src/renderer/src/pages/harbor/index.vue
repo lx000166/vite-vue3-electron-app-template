@@ -11,11 +11,18 @@
  *   runtime 首帧/预热完成并发出 ready 后淡出遮罩、启用交互
  * - 离开：onBeforeRouteLeave 中先显示离场遮罩、取消加载，再卸载 TresCanvas/场景并释放资源，
  *   等 Vue 卸载钩子与一帧绘制完成才放行路由
+ * - ready 后：叠加右侧控制台（镜头 / FPS / 画质）；左下角黄铜风玫瑰指南针由 HarborRuntime 叠加渲染
  */
 import { TresCanvas } from '@tresjs/core'
 import { OrbitControls } from '@tresjs/cientos'
 import { MathUtils, NoToneMapping, Vector3 } from 'three'
+import HarborControlPanel from './components/HarborControlPanel.vue'
 import HarborLoading from './components/HarborLoading.vue'
+import {
+  useHarborCameraControls,
+  type HarborControlsHandle
+} from './composables/useHarborCameraControls'
+import { HARBOR_CAMERA_LIMITS } from './composables/harborCameraLimits'
 import { useHarborLoading } from './composables/useHarborLoading'
 import HarborRuntime from './scene/HarborRuntime.vue'
 import HarborBase from './scene/components/HarborBase.vue'
@@ -24,6 +31,7 @@ import HarborLandscape from './scene/components/HarborLandscape.vue'
 import HarborBoats from './scene/components/HarborBoats.vue'
 import HarborFx from './scene/components/HarborFx.vue'
 import HarborProps from './scene/components/HarborProps.vue'
+import type { HarborQualityMode, HarborQualityState } from './scene/core/quality'
 
 definePage({
   meta: {
@@ -60,16 +68,16 @@ const cameraPosition = new Vector3(
 )
   .multiplyScalar(cameraDistance)
   .add(cameraLookAt)
-/** 最大极角：与原版一致，不允许绕到底座下方 */
-const maxPolarAngle = Math.PI * 0.525
-/** OrbitControls 组件公开的实例结构（只需调用 update） */
-interface HarborControlHandle {
-  instance?: {
-    update: () => void
-  }
-}
-/** OrbitControls 组件引用：用于在加载阶段手动同步一次相机朝向 */
-const orbitControls = ref<HarborControlHandle | null>(null)
+/**
+ * 极角约束（极角 = 90° − 机位俯仰角）：
+ * - maxPolarAngle = 90° → 机位俯仰最低 0°
+ * - minPolarAngle = 0° → 机位俯仰最高 90°（正上方俯视）
+ * 滑杆、setPitch 写入与鼠标/滚轮轨道旋转共用同一约束。
+ */
+const maxPolarAngle = MathUtils.degToRad(90 - HARBOR_CAMERA_LIMITS.minPitch)
+const minPolarAngle = MathUtils.degToRad(90 - HARBOR_CAMERA_LIMITS.maxPitch)
+/** OrbitControls 组件引用：加载完成时手动同步朝向，ready 后供控制面板读写 */
+const orbitControls = ref<HarborControlsHandle | null>(null)
 
 // ── 页面加载 / 离开 / 资源生命周期编排 ─────────────
 const {
@@ -89,6 +97,35 @@ const {
   retryLoading,
   leaveFromError
 } = useHarborLoading()
+
+// ── M1 控制面板：画质、镜头与遥测 ────────────────────────────
+/** 画质意图：进入页面默认自动（沿用运行时 5 档自适应）；手动选档后停止自动 */
+const qualityMode = ref<HarborQualityMode>('auto')
+/** 运行时回传的实际画质快照（档位/DPR/MSAA/生效模式，包含 ?q= 固定状态） */
+const qualityState = ref<HarborQualityState | null>(null)
+
+/** 接收运行时实际画质变化（只在状态变化后的渲染帧触发） */
+function handleQualityState(state: HarborQualityState): void {
+  qualityState.value = state
+}
+
+/** 面板切换画质模式：数字档位=手动固定并停止自动；'auto'=恢复 5 档自适应（?q= 由运行时优先） */
+function handleQualityModeChange(mode: HarborQualityMode): void {
+  qualityMode.value = mode
+}
+
+/**
+ * 镜头控制与遥测：
+ * - 直接复用模板中的 OrbitControls 实例，不另建控制器
+ * - 只在 phase === 'ready' 时采样相机姿态/FPS 并接受滑块写入
+ */
+const { pitch, distance, height, fps, setPitch, setDistance, setHeight, resetCamera } =
+  useHarborCameraControls({
+    controls: orbitControls,
+    phase,
+    defaultTarget: cameraLookAt,
+    defaultPosition: cameraPosition
+  })
 
 /**
  * OrbitControls 构造时会先用默认 target(0,0,0) 执行 update，覆盖相机原本的 look-at；
@@ -115,6 +152,8 @@ watch(allModulesMounted, (complete) => {
     - HarborBoats             阶段 5：四艘船与缆绳/旗帜动画
     - HarborFx                阶段 6：雨、海鸥、滴水、彩虹、雾气、天空穹顶与光柱
   - HarborLoading  进入/离开/失败遮罩（z-index 低于全局 TitleBar，返回与窗口控制仍可用）
+  - HarborControlPanel  仅 ready 显示：镜头三滑杆、实时 FPS、自动/手动 5 档画质
+  - 黄铜风玫瑰指南针    由 HarborRuntime 在同一 renderer 上叠加渲染（左下角单枚做旧黄铜指针摆件）
 -->
 <template>
   <div :ref="setPageRoot" class="harbor-page no-drag">
@@ -123,7 +162,7 @@ watch(allModulesMounted, (complete) => {
       v-if="sceneMounted"
       render-mode="always"
       preserve-drawing-buffer
-      :antialias="false"
+      :antialias="true"
       clear-color="#d4f1f0"
       :tone-mapping="NoToneMapping"
       power-preference="high-performance"
@@ -144,12 +183,18 @@ watch(allModulesMounted, (complete) => {
         :damping-factor="0.07"
         :min-distance="10"
         :max-distance="320"
+        :min-polar-angle="minPolarAngle"
         :max-polar-angle="maxPolarAngle"
         :screen-space-panning="true"
       />
 
       <!-- ═══ 全局运行时：挂完后按阶段挂载世界积木，全部完成才开始渲染 ═══ -->
-      <HarborRuntime :scene-complete="allModulesMounted" @ready="handleRuntimeReady">
+      <HarborRuntime
+        :scene-complete="allModulesMounted"
+        :quality-mode="qualityMode"
+        @ready="handleRuntimeReady"
+        @quality-state="handleQualityState"
+      >
         <HarborBase v-if="currentStage >= 1" />
         <HarborLandscape v-if="currentStage >= 2 && textures" :textures="textures" />
         <HarborBuildings v-if="currentStage >= 3" />
@@ -171,6 +216,22 @@ watch(allModulesMounted, (complete) => {
         @back="leaveFromError"
       />
     </Transition>
+
+    <!-- ═══ M1 场景控制台：仅 ready 显示；加载 / 离场 / 错误阶段不出现 ═══ -->
+    <HarborControlPanel
+      v-if="phase === 'ready'"
+      :pitch="pitch"
+      :distance="distance"
+      :height="height"
+      :fps="fps"
+      :quality-mode="qualityMode"
+      :quality-state="qualityState"
+      @update:pitch="setPitch"
+      @update:distance="setDistance"
+      @update:height="setHeight"
+      @update:quality-mode="handleQualityModeChange"
+      @reset-camera="resetCamera"
+    />
   </div>
 </template>
 

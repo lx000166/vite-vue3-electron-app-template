@@ -7,10 +7,11 @@
  * - 提供原版全局光照：半球光 + 暖色平行光（3072² 阴影、每 3 帧更新、预热两帧）
  * - 通过 useTresContext / useLoop 接管全部渲染：
  *   天气与 onUpdate → 平面反射（水/地隔帧交替）→ 阴影节奏 → 主 RT →
- *   Bloom 横/纵 → 描边调色合成 → 自适应画质（原版 5 档 DPR/MSAA）
+ *   Bloom 横/纵 → 描边调色合成 → 画质（原版 5 档 DPR/MSAA：默认自动，手动选档后固定）
  * - 拥有共享资源（材质库 / 几何缓存 / 反射 RT / 动态世界状态）的创建与释放
  * - R / L 键触发彩虹 / 灯塔事件（与 t= 捕获模式、?q= 固定档位一致）
  * - 页面加载门禁：sceneComplete=false 时不渲染/不计画质；场景模块全部挂载后完成预热帧并 emit('ready')
+ * - 主画面合成之后，用同一 renderer 在左下角叠加做旧黄铜风玫瑰指南针（独立 HUD 小场景）
  */
 import { useLoop, useTresContext } from '@tresjs/core'
 import {
@@ -23,9 +24,18 @@ import {
   type PerspectiveCamera,
   type WebGLRenderer
 } from 'three'
+import {
+  HARBOR_DEFAULT_AUTO_QUALITY_LEVEL,
+  HARBOR_QUALITY_LEVELS,
+  type HarborQualityApplyMode,
+  type HarborQualityLevel,
+  type HarborQualityMode,
+  type HarborQualityState
+} from './core/quality'
 import { HARBOR_UNIFORMS } from './materials/uniforms'
 import { batchReadyHarborRoots, disposeHarborBatching } from './core/batching'
 import { createHarborPostPipeline, type HarborPostPipeline } from './core/postfx'
+import { createHarborCompassHud, type HarborCompassHud } from './hud/compassHud'
 import { disposeHarborBuildContext, getHarborBuildContext, setHarborCamera } from './resources'
 
 const ctx = useTresContext()
@@ -42,25 +52,26 @@ const scene = ctx.scene
  * sceneComplete 由页面 loading 编排传入：所有场景组件（含异步贴图）挂载完成前为 false。
  * 此时 runtime 不渲染、不推进时间/天气、不采集画质样本；避免加载卡顿造成自适应降档。
  * 完成后先跑 4 个预热帧再 emit('ready')，页面据此淡出 loading 遮罩。
+ * qualityMode 控制画质：auto 沿用原版 5 档自适应；手动 0–4 档会关闭自动升降。
  */
-const props = withDefaults(defineProps<{ sceneComplete?: boolean }>(), { sceneComplete: false })
-const emit = defineEmits<{ ready: [] }>()
+const props = withDefaults(
+  defineProps<{
+    sceneComplete?: boolean
+    /** 画质模式：auto = 5 档自适应；0–4 = 手动固定档位（?q= 调试参数始终优先） */
+    qualityMode?: HarborQualityMode
+  }>(),
+  { sceneComplete: false, qualityMode: 'auto' }
+)
+const emit = defineEmits<{
+  ready: []
+  /** 当前实际画质快照：档位、实际像素比、MSAA 与生效模式 */
+  'quality-state': [state: HarborQualityState]
+}>()
 
 // 每次进入页面从 0 开始时间，避免重复进入时继承上次的天气/风摆相位
 HARBOR_UNIFORMS.uTime.value = 0
 
-// ── 原版画质档位（DPR, MSAA samples）与自适应阈值 ─────────────
-interface QualityLevel {
-  pr: number
-  samples: number
-}
-const QUALITY_LEVELS: QualityLevel[] = [
-  { pr: 0.8, samples: 2 },
-  { pr: 0.9, samples: 2 },
-  { pr: 1, samples: 2 },
-  { pr: 1.25, samples: 4 },
-  { pr: 1.5, samples: 4 }
-]
+// ── 原版画质档位（共享 5 档定义见 scene/core/quality.ts）与自适应阈值 ─────
 /** 主渲染像素上限（对应原版 5.2M） */
 const MAX_PIXELS = 5_200_000
 /** 尺寸变化后保持静止多久才恢复自适应画质采样（毫秒） */
@@ -81,17 +92,31 @@ function readSearchParams(): URLSearchParams {
 const searchParams = readSearchParams()
 /** ?nobatch 关闭静态合批（原版调试口，亦用于对照合批前后画面） */
 const noBatch = searchParams.has('nobatch')
-/** ?q=0..4 固定画质档位；未提供则自动调整 */
-const fixedQuality = searchParams.has('q')
+/** ?q=0..4 调试固定画质档位；未提供为 -1（由容器下发的 qualityMode 决定自动/手动） */
+const fixedQuality: number = searchParams.has('q')
   ? Math.max(0, Math.min(4, Number(searchParams.get('q')) || 0))
   : -1
-/** 当前画质档位（自动模式从 2 开始，与原版一致） */
-let qualityLevel = fixedQuality >= 0 ? fixedQuality : 2
+/** 解析画质模式对应的目标档位：auto 从原版默认 2 档开始，数字即手动固定档位 */
+function resolveModeLevel(mode: HarborQualityMode): HarborQualityLevel {
+  return mode === 'auto' ? HARBOR_DEFAULT_AUTO_QUALITY_LEVEL : mode
+}
+
+/** 当前实际生效的画质模式（?q= 调试固定优先级最高） */
+function resolveApplyMode(): HarborQualityApplyMode {
+  if (fixedQuality >= 0) return 'url'
+  return props.qualityMode === 'auto' ? 'auto' : 'manual'
+}
+
+/** 当前画质档位（自动模式从 2 开始与原版一致；手动由 qualityMode 固定） */
+let qualityLevel: HarborQualityLevel =
+  fixedQuality >= 0 ? (fixedQuality as HarborQualityLevel) : resolveModeLevel(props.qualityMode)
 /** 自动升级的上限（原版 g=4；降档后把上限压到当前档） */
-let qualityCeiling = 4
+let qualityCeiling: HarborQualityLevel = 4
 let qualityWindowTime = 0
 let qualityWindowFrames = 0
 let qualityCooldown = 1.5
+/** 画质快照是否需要回传给页面（档位/DPR/MSAA/模式变化后置 true，避免每帧 emit） */
+let qualityStateDirty = true
 /** 当前帧的原始 delta（秒，未截断；供自适应画质窗口使用） */
 let frameDelta = 0
 /** 上一次成功应用的视口/画质 key（CSS 尺寸 + 有效像素比 + MSAA） */
@@ -101,6 +126,25 @@ let lastViewportChangeAt = -Infinity
 /** 本帧是否必须同时刷新两路反射（尺寸/像素比/采样或 MSAA 变更导致 RT 刚重建） */
 let forceReflectionRender = false
 
+/** 重置自动画质的统计窗口与冷却时间（重新进入、切换模式时调用） */
+function resetQualitySampling(cooldown: number): void {
+  qualityWindowTime = 0
+  qualityWindowFrames = 0
+  qualityCooldown = cooldown
+}
+
+/** 向页面回传当前实际画质快照（仅在状态变化后的渲染帧调用） */
+function publishQualityState(): void {
+  if (!qualityStateDirty) return
+  qualityStateDirty = false
+  emit('quality-state', {
+    level: qualityLevel,
+    pixelRatio: renderer.getPixelRatio(),
+    samples: HARBOR_QUALITY_LEVELS[qualityLevel].samples,
+    mode: resolveApplyMode()
+  })
+}
+
 // ── 渲染器与后处理 ────────────────────────────────────────────
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = PCFShadowMap
@@ -109,6 +153,16 @@ renderer.outputColorSpace = SRGBColorSpace
 renderer.info.autoReset = false
 renderer.setClearColor(new Color(harbor.PAL.skyMid), 1)
 const post: HarborPostPipeline = createHarborPostPipeline(renderer)
+/**
+ * 左下角做旧黄铜风玫瑰 HUD：同一 WebGLRenderer 在主画面合成之后用 scissor 叠加。
+ * 创建/构建失败只记录错误并跳过 HUD，不影响港景主体加载。
+ */
+let compassHud: HarborCompassHud | null = null
+try {
+  compassHud = createHarborCompassHud(harbor.mats, harbor.PAL)
+} catch (error) {
+  console.error('[harbor] 指南针 HUD 创建失败', error)
+}
 
 // ── 全局光照参数（原版） ────────────────────────
 /** 平行光位置：原版太阳方向（归一化后 × 90） */
@@ -156,10 +210,10 @@ function resolveViewport(): {
   const width = ctx.sizes.width.value || window.innerWidth
   const height = ctx.sizes.height.value || window.innerHeight
   if (!width || !height) return null
-  const quality = QUALITY_LEVELS[qualityLevel]
+  const quality = HARBOR_QUALITY_LEVELS[qualityLevel]
   // 最高档跟随系统 DPR（限制在 1.5–2），其余档位使用固定像素比
   const targetPixelRatio =
-    qualityLevel === QUALITY_LEVELS.length - 1
+    qualityLevel === HARBOR_QUALITY_LEVELS.length - 1
       ? Math.min(2, Math.max(1.5, window.devicePixelRatio || 1))
       : quality.pr
   const pixelRatio = Math.min(targetPixelRatio, Math.sqrt(MAX_PIXELS / (width * height)))
@@ -214,12 +268,13 @@ function syncViewport(): boolean {
   qualityWindowTime = 0
   qualityWindowFrames = 0
   qualityCooldown = Math.max(qualityCooldown, 0.6)
+  qualityStateDirty = true
   return true
 }
 
-/** 原版自适应画质：1.5s 平均帧时间在 1/28 与 1/52 阈值之间升降档 */
+/** 原版自适应画质：仅在自动模式且无 ?q= 固定时，按 1.5s 平均帧时间在 1/28 与 1/52 阈值间升降档 */
 function adjustQuality(rawDelta: number): void {
-  if (fixedQuality >= 0 || document.hidden) return
+  if (fixedQuality >= 0 || props.qualityMode !== 'auto' || document.hidden) return
   // 窗口尺寸/画质刚变化：等画面稳定后再重新统计，避免拖动窗口时的重分配掉帧触发降档
   if (performance.now() - lastViewportChangeAt < VIEWPORT_SETTLE_MS) return
   if (qualityCooldown > 0) {
@@ -232,16 +287,17 @@ function adjustQuality(rawDelta: number): void {
   const average = qualityWindowTime / qualityWindowFrames
   qualityWindowTime = 0
   qualityWindowFrames = 0
-  let next = qualityLevel
+  let next: HarborQualityLevel = qualityLevel
   if (average > 1 / 28 && qualityLevel > 0) {
-    next = qualityLevel - 1
+    next = (qualityLevel - 1) as HarborQualityLevel
     qualityCeiling = next
   } else if (average < 1 / 52 && qualityLevel < qualityCeiling) {
-    next = qualityLevel + 1
+    next = (qualityLevel + 1) as HarborQualityLevel
   }
   if (next !== qualityLevel) {
     qualityLevel = next
     qualityCooldown = 0.6
+    qualityStateDirty = true
     // 新档位在下一帧由 syncViewport 统一应用，并随之强制同步两路反射
   }
 }
@@ -281,6 +337,8 @@ const restoreRender = loop.render((notifySuccess) => {
   renderer.info.reset()
   // 帧首统一应用尺寸/画质：此后本帧内不再重建主 RT、后处理 RT 或任何一路反射 RT
   syncViewport()
+  // 视口/档位/DPR 变化后回传实际画质；仅状态变化时 emit
+  publishQualityState()
   // 原版静态合批：对刚挂载完成的模块根组合并 painted 小件（每根组只处理一次）
   if (!noBatch) {
     batchReadyHarborRoots(mainScene, harbor.mats)
@@ -297,6 +355,8 @@ const restoreRender = loop.render((notifySuccess) => {
   forceReflectionRender = false
   renderer.shadowMap.needsUpdate = warmup || frameIndex % 3 === 0
   post.render(mainScene, active)
+  // 主画面合成后再叠加风玫瑰指南针：共用 renderer，不参与主场景反射/阴影/遮挡
+  compassHud?.render(renderer, active.quaternion, HARBOR_UNIFORMS.uTime.value)
   adjustQuality(frameDelta)
   frameIndex++
 
@@ -305,10 +365,20 @@ const restoreRender = loop.render((notifySuccess) => {
     readyEmitted = true
     const debugWindow = window as Window & {
       __stats?: { calls: number; triangles: number }
-      __quality?: () => { level: number; pr: number }
+      __quality?: () => {
+        level: HarborQualityLevel
+        pr: number
+        samples: number
+        mode: HarborQualityApplyMode
+      }
       __ready?: boolean
     }
-    debugWindow.__quality = () => ({ level: qualityLevel, pr: renderer.getPixelRatio() })
+    debugWindow.__quality = () => ({
+      level: qualityLevel,
+      pr: renderer.getPixelRatio(),
+      samples: HARBOR_QUALITY_LEVELS[qualityLevel].samples,
+      mode: resolveApplyMode()
+    })
     debugWindow.__stats = {
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles
@@ -326,13 +396,33 @@ watch(
     if (!complete) return
     frameIndex = 0
     readyEmitted = false
-    qualityWindowTime = 0
-    qualityWindowFrames = 0
-    qualityCooldown = 1.5
+    resetQualitySampling(1.5)
     appliedViewportKey = ''
     forceReflectionRender = true
+    qualityStateDirty = true
   },
   { immediate: true }
+)
+
+/**
+ * 面板画质模式变化：
+ * - 手动档位：切到所选 0–4 档并停止自动升降（下一帧由 syncViewport 应用并强制双路反射）
+ * - 恢复自动：保留当前档位作为起点，重置统计窗口/上限后重新进入 5 档自适应
+ * - ?q= 调试固定期间忽略面板模式变化
+ */
+watch(
+  () => props.qualityMode,
+  (mode) => {
+    if (fixedQuality >= 0) return
+    if (mode === 'auto') {
+      qualityCeiling = 4
+      resetQualitySampling(1.5)
+    } else {
+      qualityLevel = mode
+      resetQualitySampling(0)
+    }
+    qualityStateDirty = true
+  }
 )
 
 // ── 事件与窗口处理 ────────────────────────────────────────────
@@ -356,6 +446,8 @@ onUnmounted(() => {
   window.removeEventListener('keydown', handleKeydown)
   stopClock.off()
   restoreRender()
+  compassHud?.dispose()
+  compassHud = null
   post.dispose()
   disposeHarborBatching()
   setHarborCamera(undefined)
