@@ -11,12 +11,13 @@
  *   runtime 首帧/预热完成并发出 ready 后淡出遮罩、启用交互
  * - 离开：onBeforeRouteLeave 中先显示离场遮罩、取消加载，再卸载 TresCanvas/场景并释放资源，
  *   等 Vue 卸载钩子与一帧绘制完成才放行路由
- * - ready 后：叠加右侧控制台（镜头 / FPS / 画质）；左下角黄铜风玫瑰指南针由 HarborRuntime 叠加渲染
+ * - ready 后：左上角光照 / 天空盒切换、右侧控制台（镜头 / FPS / 画质）；左下角黄铜风玫瑰指南针由 HarborRuntime 叠加渲染
  */
 import { TresCanvas } from '@tresjs/core'
 import { OrbitControls } from '@tresjs/cientos'
 import { MathUtils, NoToneMapping, Vector3 } from 'three'
 import HarborControlPanel from './components/HarborControlPanel.vue'
+import HarborLightingToggle from './components/HarborLightingToggle.vue'
 import HarborLoading from './components/HarborLoading.vue'
 import {
   useHarborCameraControls,
@@ -31,6 +32,7 @@ import HarborLandscape from './scene/components/HarborLandscape.vue'
 import HarborBoats from './scene/components/HarborBoats.vue'
 import HarborFx from './scene/components/HarborFx.vue'
 import HarborProps from './scene/components/HarborProps.vue'
+import type { HarborLightingMode, HarborLightingState } from './scene/core/lighting'
 import type { HarborQualityMode, HarborQualityState } from './scene/core/quality'
 
 definePage({
@@ -114,6 +116,23 @@ function handleQualityModeChange(mode: HarborQualityMode): void {
   qualityMode.value = mode
 }
 
+// ── M2 光照 / 天空盒切换 ─────────────────────────────────────
+/** 页面请求的光照模式：进入页面默认港景晴空（不预加载 EXR） */
+const lightingMode = ref<HarborLightingMode>('harbor')
+/** 运行时回传的光照状态：切换状态、失败提示与实际生效模式（加载中为请求目标 morning） */
+const lightingState = ref<HarborLightingState>({ mode: 'harbor', status: 'ready', error: null })
+
+/** 左上角切换按钮上抛：更新目标模式，由运行时按需加载 / 应用晨光天空与灯光 */
+function handleLightingModeChange(mode: HarborLightingMode): void {
+  lightingMode.value = mode
+}
+
+/** 接收运行时状态；失败回退时把选择同步回实际生效的 harbor，错误提示留在状态里展示 */
+function handleLightingState(state: HarborLightingState): void {
+  lightingState.value = state
+  if (state.mode !== lightingMode.value) lightingMode.value = state.mode
+}
+
 /**
  * 镜头控制与遥测：
  * - 直接复用模板中的 OrbitControls 实例，不另建控制器
@@ -152,6 +171,7 @@ watch(allModulesMounted, (complete) => {
     - HarborBoats             阶段 5：四艘船与缆绳/旗帜动画
     - HarborFx                阶段 6：雨、海鸥、滴水、彩虹、雾气、天空穹顶与光柱
   - HarborLoading  进入/离开/失败遮罩（z-index 低于全局 TitleBar，返回与窗口控制仍可用）
+  - HarborLightingToggle  仅 ready 显示：左上角光照 / 天空盒切换（港景晴空 / 晨光天空）
   - HarborControlPanel  仅 ready 显示：镜头三滑杆、实时 FPS、自动/手动 5 档画质
   - 黄铜风玫瑰指南针    由 HarborRuntime 在同一 renderer 上叠加渲染（左下角单枚做旧黄铜指针摆件）
 -->
@@ -192,8 +212,10 @@ watch(allModulesMounted, (complete) => {
       <HarborRuntime
         :scene-complete="allModulesMounted"
         :quality-mode="qualityMode"
+        :lighting-mode="lightingMode"
         @ready="handleRuntimeReady"
         @quality-state="handleQualityState"
+        @lighting-state="handleLightingState"
       >
         <HarborBase v-if="currentStage >= 1" />
         <HarborLandscape v-if="currentStage >= 2 && textures" :textures="textures" />
@@ -216,6 +238,15 @@ watch(allModulesMounted, (complete) => {
         @back="leaveFromError"
       />
     </Transition>
+
+    <!-- ═══ 光照 / 天空盒切换：左上角，仅 ready 显示 ═══ -->
+    <HarborLightingToggle
+      v-if="phase === 'ready'"
+      :mode="lightingMode"
+      :status="lightingState.status"
+      :error="lightingState.error"
+      @update:mode="handleLightingModeChange"
+    />
 
     <!-- ═══ M1 场景控制台：仅 ready 显示；加载 / 离场 / 错误阶段不出现 ═══ -->
     <HarborControlPanel

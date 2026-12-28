@@ -126,6 +126,9 @@ export function createSkyDome(
     })
   )
   const dome = new Mesh(registry.track(new SphereGeometry(1, 48, 32)), material)
+  // 稳定标识：光照切换（晨光 EXR / 港景晴空）按名称查找并切换穹顶显隐
+  dome.name = 'harbor-sky-dome'
+  dome.userData.harborSkyDome = true
   dome.frustumCulled = false
   dome.renderOrder = 1e3
   dome.userData.noMerge = true

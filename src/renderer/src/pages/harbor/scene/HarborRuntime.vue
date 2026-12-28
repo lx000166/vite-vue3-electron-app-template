@@ -4,7 +4,9 @@
  *
  * 职责：
  * - 默认插槽承载世界组件（HarborBase / HarborLandscape / HarborBuildings / HarborProps / HarborBoats / HarborFx）
- * - 提供原版全局光照：半球光 + 暖色平行光（3072² 阴影、每 3 帧更新、预热两帧）
+ * - 提供全局光照：半球光 + 暖色平行光（3072² 阴影、每 3 帧更新、预热两帧），参数随光照模式预设切换
+ * - 光照 / 天空盒切换：默认港景晴空不加载 EXR；请求晨光时懒加载 Morning Sky EXR 与 PMREM 环境，
+ *   失败或加载中切回时保持/回退港景晴空，离场时释放已加载的天空资源
  * - 通过 useTresContext / useLoop 接管全部渲染：
  *   天气与 onUpdate → 平面反射（水/地隔帧交替）→ 阴影节奏 → 主 RT →
  *   Bloom 横/纵 → 描边调色合成 → 画质（原版 5 档 DPR/MSAA：默认自动，手动选档后固定）
@@ -37,6 +39,13 @@ import { batchReadyHarborRoots, disposeHarborBatching } from './core/batching'
 import { createHarborPostPipeline, type HarborPostPipeline } from './core/postfx'
 import { createHarborCompassHud, type HarborCompassHud } from './hud/compassHud'
 import { disposeHarborBuildContext, getHarborBuildContext, setHarborCamera } from './resources'
+import {
+  HARBOR_LIGHTING_PRESETS,
+  type HarborLightingMode,
+  type HarborLightingState,
+  type HarborLightingStatus
+} from './core/lighting'
+import { loadHarborMorningSky, type HarborMorningSky } from './core/skyEnvironment'
 
 const ctx = useTresContext()
 const loop = useLoop()
@@ -59,13 +68,17 @@ const props = withDefaults(
     sceneComplete?: boolean
     /** 画质模式：auto = 5 档自适应；0–4 = 手动固定档位（?q= 调试参数始终优先） */
     qualityMode?: HarborQualityMode
+    /** 请求的光照 / 天空盒模式：harbor = 港景晴空（默认，不加载 EXR）；morning = 晨光天空（首次请求时懒加载） */
+    lightingMode?: HarborLightingMode
   }>(),
-  { sceneComplete: false, qualityMode: 'auto' }
+  { sceneComplete: false, qualityMode: 'auto', lightingMode: 'harbor' }
 )
 const emit = defineEmits<{
   ready: []
   /** 当前实际画质快照：档位、实际像素比、MSAA 与生效模式 */
   'quality-state': [state: HarborQualityState]
+  /** 光照切换状态：加载中为请求目标 morning；失败回退后为实际 harbor 并附可读错误提示 */
+  'lighting-state': [state: HarborLightingState]
 }>()
 
 // 每次进入页面从 0 开始时间，避免重复进入时继承上次的天气/风摆相位
@@ -164,9 +177,242 @@ try {
   console.error('[harbor] 指南针 HUD 创建失败', error)
 }
 
-// ── 全局光照参数（原版） ────────────────────────
-/** 平行光位置：原版太阳方向（归一化后 × 90） */
-const sunPosition = new Vector3(...harbor.L.SUN_DIR).normalize().multiplyScalar(90)
+// ── 光照 / 天空盒切换（港景晴空 ⇄ 晨光天空） ─────────────────────
+/** 港景程序化天空穹顶的稳定名称（由 fx/sky.ts 的 createSkyDome 设置） */
+const SKY_DOME_NAME = 'harbor-sky-dome'
+/** 晨光天空加载失败、回退港景晴空后回传给页面的用户可读提示 */
+const MORNING_SKY_ERROR_MESSAGE = '晨光天空加载失败，已保持港景晴空'
+
+/** 当前实际生效的光照模式：只有晨光资源成功加载并应用后才会变为 morning */
+const effectiveLightingMode = ref<HarborLightingMode>('harbor')
+/** 当前实际生效模式对应的灯光预设（模板半球光 / 主平行光全部由它驱动） */
+const activeLightingPreset = computed(() => HARBOR_LIGHTING_PRESETS[effectiveLightingMode.value])
+/** 半球光构造参数 [天空色, 地面色, 强度]；args 变化时 Tres 会把新实例的对应属性复制到已有灯光 */
+const hemisphereArgs = computed<[string, string, number]>(() => [
+  activeLightingPreset.value.hemisphereSky,
+  activeLightingPreset.value.hemisphereGround,
+  activeLightingPreset.value.hemisphereIntensity
+])
+/** 平行光位置：预设太阳方向归一化后 × 90（harbor 预设与原版 SUN_DIR 完全一致） */
+const sunPosition = computed(() =>
+  new Vector3(...activeLightingPreset.value.sunDirection).normalize().multiplyScalar(90)
+)
+
+/** 当前光照切换状态（区分重复请求、加载中切回与失败回退后的错误保持） */
+let lightingStatus: HarborLightingStatus = 'ready'
+/** 已加载完成并缓存的晨光资源（归本运行时所有，卸载时统一释放） */
+let morningSky: HarborMorningSky | null = null
+/** 在途晨光加载 Promise（重复请求复用同一份；失败后清空以便下次点击重试） */
+let morningSkyPromise: Promise<HarborMorningSky> | null = null
+/** 本运行时是否已卸载：卸载后迟到的 Promise 闭包不得再触碰已卸载的 scene / emit */
+let lightingDisposed = false
+
+/**
+ * 向页面回传光照状态快照并同步内部状态；卸载后忽略。
+ *
+ * @param mode 状态对应的模式（loading 为请求目标 morning；error 为回退后的实际 harbor）
+ * @param status 切换状态
+ */
+function emitLightingState(mode: HarborLightingMode, status: HarborLightingStatus): void {
+  if (lightingDisposed) return
+  lightingStatus = status
+  emit('lighting-state', {
+    mode,
+    status,
+    error: status === 'error' ? MORNING_SKY_ERROR_MESSAGE : null
+  })
+}
+
+/**
+ * 按名称查找天空穹顶并设置显隐；穹顶尚未创建或已被移除时静默跳过（幂等容错）。
+ *
+ * @param visible true 显示程序化穹顶（harbor）；false 隐藏（由晨光 EXR 背景接管）
+ */
+function setSkyDomeVisible(visible: boolean): void {
+  const dome = scene.value?.getObjectByName(SKY_DOME_NAME)
+  if (dome) dome.visible = visible
+}
+
+/** 光照切换后的统一刷新：下一帧强制重绘两路反射与阴影，并延长画质冷却，避免切换帧被自动降档 */
+function refreshLightingOutput(): void {
+  forceReflectionRender = true
+  renderer.shadowMap.needsUpdate = true
+  resetQualitySampling(Math.max(qualityCooldown, 0.6))
+}
+
+/**
+ * 应用港景晴空视觉：切回 harbor 预设灯光，清空 EXR 背景 / 环境并恢复默认强度，
+ * 显示程序化天空穹顶。只改场景与响应式模式，不负责 emit；可重复调用。
+ */
+function applyHarborLighting(): void {
+  effectiveLightingMode.value = 'harbor'
+  const mainScene = scene.value
+  if (mainScene) {
+    mainScene.background = null
+    mainScene.environment = null
+    mainScene.backgroundIntensity = 1
+    mainScene.environmentIntensity = 1
+    mainScene.backgroundRotation.set(0, 0, 0)
+    mainScene.environmentRotation.set(0, 0, 0)
+  }
+  setSkyDomeVisible(true)
+  refreshLightingOutput()
+}
+
+/**
+ * 应用晨光天空视觉：切到 morning 预设灯光，把已缓存的 LDR 背景设为 scene.background、PMREM 纹理设为环境，
+ * 背景 / 环境强度取 morning 预设，并隐藏程序化天空穹顶。
+ * 只改场景与响应式模式，不负责 emit；调用前必须已持有加载完成的晨光资源。
+ *
+ * @param sky 已加载完成的晨光天空资源
+ * @returns 是否成功应用（仅当场景已不可用时为 false）
+ */
+function applyMorningLighting(sky: HarborMorningSky): boolean {
+  const mainScene = scene.value
+  if (!mainScene) return false
+  const preset = HARBOR_LIGHTING_PRESETS.morning
+  effectiveLightingMode.value = 'morning'
+  mainScene.background = sky.background
+  mainScene.environment = sky.environment
+  mainScene.backgroundIntensity = preset.backgroundIntensity
+  mainScene.environmentIntensity = preset.environmentIntensity
+  mainScene.backgroundRotation.set(...preset.backgroundRotation)
+  mainScene.environmentRotation.set(...preset.backgroundRotation)
+  setSkyDomeVisible(false)
+  refreshLightingOutput()
+  return true
+}
+
+/**
+ * 晨光资源加载完成回调：
+ * - 卸载后才完成：直接释放返回资源，不触碰已卸载的 scene / emit
+ * - 页面仍在：缓存资源；仅当此刻 prop 仍请求 morning 时应用晨光并回发 ready
+ * - 加载期间已切回 harbor：只缓存资源，不强制切到 morning，也不改动当前 ready 状态
+ *
+ * @param sky 加载完成的晨光资源
+ * @param loadedPromise 本次加载的 Promise（仅用于清理对应的在途标记）
+ */
+function handleMorningSkyLoaded(
+  sky: HarborMorningSky,
+  loadedPromise: Promise<HarborMorningSky>
+): void {
+  if (morningSkyPromise === loadedPromise) morningSkyPromise = null
+  if (lightingDisposed) {
+    sky.dispose()
+    return
+  }
+  morningSky = sky
+  if (props.lightingMode !== 'morning') return
+  if (!applyMorningLighting(sky)) return
+  emitLightingState('morning', 'ready')
+}
+
+/**
+ * 晨光资源加载失败回调：
+ * - 清空在途标记，下次请求 morning 会重新懒加载（并先回发 loading 清空错误）
+ * - 失败发生在用户已切回 harbor 之后：只记录原始错误，不改场景、不发错误状态
+ * - 仍请求 morning：回退港景晴空视觉（穹顶可见、清空背景 / 环境、harbor 灯光）并回发 error
+ *
+ * @param error 加载 / 转换失败的原因
+ * @param failedPromise 本次加载的 Promise（仅用于清理对应的在途标记）
+ */
+function handleMorningSkyFailed(error: unknown, failedPromise: Promise<HarborMorningSky>): void {
+  if (morningSkyPromise === failedPromise) morningSkyPromise = null
+  if (lightingDisposed) return
+  console.error('[harbor] 晨光天空加载失败', error)
+  if (props.lightingMode !== 'morning') return
+  applyHarborLighting()
+  emitLightingState('harbor', 'error')
+}
+
+/**
+ * 请求切换到晨光天空：
+ * - 已缓存资源：同步应用并立即回发 ready（无需 loading）
+ * - 尚未加载或上次失败：立刻回发 loading（视觉保持 harbor），首次调用 helper 懒加载 EXR 与 PMREM
+ * - 已有在途加载：复用同一个 Promise，不重复解码 / 转换
+ */
+function requestMorningLighting(): void {
+  // 已经处于晨光且就绪：重复请求无操作
+  if (effectiveLightingMode.value === 'morning' && lightingStatus === 'ready') return
+
+  // 已加载过：同步应用晨光并立即回发 ready
+  if (morningSky) {
+    if (applyMorningLighting(morningSky)) emitLightingState('morning', 'ready')
+    return
+  }
+
+  // 进入 loading（error 被清空、实际画面在加载完成前仍为港景晴空）；已在 loading 时不重复回发
+  if (lightingStatus !== 'loading') emitLightingState('morning', 'loading')
+
+  // 已有在途加载（如加载中切回 harbor 后再次请求 morning）：只复用，完成回调会按当时的 prop 决定是否应用
+  if (morningSkyPromise) return
+
+  // 首次请求或失败重试：懒加载 EXR 与 PMREM 环境；结果 / 失败只回报一次
+  const promise = loadHarborMorningSky(renderer)
+  morningSkyPromise = promise
+  promise.then(
+    (sky) => handleMorningSkyLoaded(sky, promise),
+    (error: unknown) => handleMorningSkyFailed(error, promise)
+  )
+}
+
+/**
+ * 请求切回 / 保持港景晴空：
+ * - 失败回退后父组件把 prop 同步回 harbor：保持 error 提示，不重复回发 ready
+ * - 加载中主动切回：视觉本已是 harbor，立刻把 loading 清为 ready；在途加载继续，完成后只缓存
+ * - 已就绪的 harbor：重复请求无操作
+ * - 从晨光切回：恢复穹顶 / 晴空 / harbor 灯光并回发 ready
+ */
+function requestHarborLighting(): void {
+  // 失败回退后保持错误提示（直到用户再次点击 morning 重试或组件卸载）
+  if (effectiveLightingMode.value === 'harbor' && lightingStatus === 'error') return
+
+  if (effectiveLightingMode.value === 'harbor') {
+    if (lightingStatus === 'ready') return
+    applyHarborLighting()
+    emitLightingState('harbor', 'ready')
+    return
+  }
+
+  applyHarborLighting()
+  emitLightingState('harbor', 'ready')
+}
+
+/**
+ * 页面请求的光照模式变化 → 运行时状态机。
+ * immediate 仅用于检测“初始即请求 morning”；默认 harbor 在初始 setup 中直接返回，
+ * 不会发出一条覆盖页面初始状态的 emit，也不会加载 EXR 或改动原版画面。
+ */
+watch(
+  () => props.lightingMode,
+  (mode) => {
+    if (lightingDisposed) return
+    if (mode === 'morning') requestMorningLighting()
+    else requestHarborLighting()
+  },
+  { immediate: true }
+)
+
+/**
+ * 卸载时释放光照资源（幂等）：
+ * 标记已卸载，使在途加载完成 / 失败后的闭包全部失效（成功迟到时由回调直接 dispose 返回资源）；
+ * 先断开场景对 EXR 背景 / 环境贴图的引用，再释放已加载的 EXR 与环境 RenderTarget。
+ * 必须在后处理与共享资源释放之前调用；指南针 HUD 与共享材质不引用这些纹理，不受影响。
+ */
+function disposeLighting(): void {
+  if (lightingDisposed) return
+  lightingDisposed = true
+  morningSkyPromise = null
+  const mainScene = scene.value
+  if (mainScene) {
+    mainScene.background = null
+    mainScene.environment = null
+  }
+  morningSky?.dispose()
+  morningSky = null
+}
+
+// ── 全局光照参数（主平行光阴影配置） ────────────────────────
 
 /** 在挂载后把方向光配置成原版太阳：3072² 阴影、覆盖港区的正交范围、每 3 帧更新 */
 function configureSunLight(): void {
@@ -442,6 +688,8 @@ onMounted(() => {
 
 // ── 卸载清理 ──────────────────────────────────────────────────
 onUnmounted(() => {
+  // 光照资源最先释放：标记已卸载并断开/释放晨光 EXR 与环境贴图，必须先于后处理与共享资源释放
+  disposeLighting()
   // 先解除渲染接管与循环钩子，再释放后处理与全部共享资源
   window.removeEventListener('keydown', handleKeydown)
   stopClock.off()
@@ -459,16 +707,18 @@ onUnmounted(() => {
   HarborRuntime — 全局光照与完整渲染管线 + 世界组件插槽
 
   默认插槽承载各场景组件（HarborBase / HarborLandscape / HarborBuildings / HarborProps /
-  HarborBoats / HarborFx 等）；半球光与方向光直接加入场景。
+  HarborBoats / HarborFx 等）；半球光与方向光直接加入场景，颜色/强度/方向由当前实际生效的
+  光照预设驱动（harbor 预设与原版硬编码参数完全一致，默认画面不变）。
   反射、阴影节奏、Bloom、描边/调色、自适应画质均集中在本组件与其 core 模块中。
 -->
 <template>
   <slot />
-  <TresHemisphereLight :args="['#d5f3f7', '#86bcc0', 1.75]" />
+  <!-- ═══ 全局光照：随实际光照模式（harbor / morning）切换的半球光与暖色主光 ═══ -->
+  <TresHemisphereLight :args="hemisphereArgs" />
   <TresDirectionalLight
     name="harbor-sun"
     :position="sunPosition"
-    :intensity="1.95"
-    color="#fff0d6"
+    :intensity="activeLightingPreset.sunIntensity"
+    :color="activeLightingPreset.sunColor"
   />
 </template>
